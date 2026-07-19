@@ -1,0 +1,6 @@
+{
+  "name": "Prahari",
+  "description": "Personal AI Guardian System: secure overlay screens, face verification, bedtime reminders, and intruder warnings.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

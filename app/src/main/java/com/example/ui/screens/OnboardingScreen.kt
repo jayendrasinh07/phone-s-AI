@@ -51,7 +51,7 @@ fun OnboardingScreen(
 
     val slideDescriptions = listOf(
         "Your on-device Personal AI Guardian. Prahari protects your privacy, logs notifications securely, and warns intruders dynamically.",
-        "Automatically identifies private applications like WhatsApp, blurring sensitive details on the lockscreen until owner verification.",
+        "Automatically identifies private applications like WhatsApp, blurring sensitive details on the lockscreen until you unlock your phone.",
         "Captures unauthorized access attempts and announces: 'Aap mere boss nahi ho, is phone ko aap open nahi kar sakte' in Hinglish TTS.",
         "You are fully setup to deploy Prahari's lockscreen shields. Activate the service from the dashboard to begin monitoring!"
     )

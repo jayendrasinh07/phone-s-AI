@@ -42,35 +42,18 @@ class MainActivity : ComponentActivity() {
         setContent {
             MyApplicationTheme {
                 val navController = rememberNavController()
-                val isFaceEnrolled by viewModel.isFaceEnrolled.collectAsState()
-
-                // Direct to onboarding slide deck if no face template is set up
-                val startDestination = if (isFaceEnrolled) "dashboard" else "onboarding"
-
                 PersistentSecurityOverlay(viewModel = viewModel) {
                     NavHost(
                         navController = navController,
-                        startDestination = startDestination,
+                        startDestination = "dashboard",
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        composable("onboarding") {
-                            OnboardingScreen(
-                                viewModel = viewModel,
-                                onOnboardingFinished = {
-                                    navController.navigate("dashboard") {
-                                        popUpTo("onboarding") { inclusive = true }
-                                    }
-                                }
-                            )
-                        }
-
                         composable("dashboard") {
                             DashboardScreen(
                                 viewModel = viewModel,
                                 onNavigateToNotifications = { navController.navigate("notifications") },
                                 onNavigateToIntruders = { navController.navigate("intruders") },
                                 onNavigateToBedtime = { navController.navigate("bedtime") },
-                                onNavigateToEnrollment = { navController.navigate("enrollment") },
                                 onNavigateToSettings = { navController.navigate("settings") },
                                 onNavigateToTrustedContacts = { navController.navigate("trusted_contacts") },
                                 onNavigateToNovaVault = { navController.navigate("nova_vault") }
@@ -106,13 +89,6 @@ class MainActivity : ComponentActivity() {
 
                         composable("bedtime") {
                             BedtimeScreen(
-                                viewModel = viewModel,
-                                onNavigateBack = { navController.popBackStack() }
-                            )
-                        }
-
-                        composable("enrollment") {
-                            EnrollmentScreen(
                                 viewModel = viewModel,
                                 onNavigateBack = { navController.popBackStack() }
                             )

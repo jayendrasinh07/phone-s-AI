@@ -37,7 +37,6 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val intruderEnabled by viewModel.intruderGuardEnabled.collectAsState()
-    val threshold by viewModel.confidenceThreshold.collectAsState()
     val isCalmingActive by viewModel.isCalmingModeActive.collectAsState()
 
     val baseBackground = if (isCalmingActive) Color(0xFF05070A) else Color(0xFF0B0F17)
@@ -112,63 +111,6 @@ fun SettingsScreen(
             }
 
             Spacer(modifier = Modifier.height(24.dp))
-
-            // Subtitle Tuning Parameters Card
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(glassCardBg)
-                    .border(1.dp, glassCardBorder, RoundedCornerShape(20.dp))
-                    .padding(20.dp)
-            ) {
-                Text(
-                    text = "Biometric Matching Accuracy",
-                    color = textPrimary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp
-                )
-                Text(
-                    text = "Cosine similarity threshold for face verification. Higher values are tighter, lower values allow easier matches.",
-                    color = textSecondary,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(bottom = 16.dp)
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Confidence Level",
-                        color = textPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = String.format(Locale.US, "%.2f", threshold),
-                        color = neonAccent,
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                Slider(
-                    value = threshold,
-                    onValueChange = { viewModel.saveConfidenceThreshold(it) },
-                    valueRange = 0.5f..0.95f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = neonAccent,
-                        activeTrackColor = neonAccent,
-                        inactiveTrackColor = Color(0x1FFFFFFF)
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
 
             // Intruder Toggle Control Card
             Box(
@@ -246,7 +188,7 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Face,
+                        imageVector = Icons.Default.SmartToy,
                         contentDescription = "Robot Tuning",
                         tint = neonAccent
                     )
@@ -413,150 +355,6 @@ fun SettingsScreen(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            // Voice MFA Configuration Card
-            val voiceMfaEnabled by viewModel.voiceMfaEnabled.collectAsState()
-            val voiceMfaPassphrase by viewModel.voiceMfaPassphrase.collectAsState()
-            var localPassphraseInput by remember(voiceMfaPassphrase) { mutableStateOf(voiceMfaPassphrase) }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(glassCardBg)
-                    .border(1.dp, glassCardBorder, RoundedCornerShape(20.dp))
-                    .padding(20.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Mic,
-                            contentDescription = "Voice Recognition MFA",
-                            tint = neonAccent
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "Voice Passphrase MFA",
-                                color = textPrimary,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp
-                            )
-                            Text(
-                                text = "Requires spoken voice match in addition to face scanning",
-                                color = textSecondary,
-                                fontSize = 11.sp
-                            )
-                        }
-                    }
-
-                    Switch(
-                        checked = voiceMfaEnabled,
-                        onCheckedChange = { viewModel.saveVoiceMfaEnabled(it) },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = neonAccent,
-                            uncheckedThumbColor = textSecondary,
-                            uncheckedTrackColor = Color(0x20FFFFFF)
-                        )
-                    )
-                }
-
-                if (voiceMfaEnabled) {
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Divider(color = Color(0x10FFFFFF))
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Text(
-                        text = "Spoken Verification Passphrase",
-                        color = textPrimary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(bottom = 6.dp)
-                    )
-                    Text(
-                        text = "The user must say this exact phrase during the face authorization process to pass verification.",
-                        color = textSecondary,
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(bottom = 12.dp)
-                    )
-
-                    OutlinedTextField(
-                        value = localPassphraseInput,
-                        onValueChange = {
-                            localPassphraseInput = it
-                            viewModel.saveVoiceMfaPassphrase(it)
-                        },
-                        placeholder = { Text("e.g. unlock my shield", color = textSecondary.copy(alpha = 0.5f)) },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = neonAccent,
-                            unfocusedBorderColor = Color(0x20FFFFFF),
-                            focusedContainerColor = Color(0x05FFFFFF),
-                            unfocusedContainerColor = Color.Transparent
-                        ),
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Text(
-                        text = "Quick Presets:",
-                        color = textSecondary,
-                        fontSize = 10.sp,
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf("prahari shield unlock", "unlock my device", "my voice is my passport").forEach { preset ->
-                            val isSelected = voiceMfaPassphrase.lowercase() == preset
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(32.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (isSelected) neonAccent.copy(alpha = 0.2f) else Color(0x05FFFFFF))
-                                    .border(
-                                        1.dp,
-                                        if (isSelected) neonAccent else Color(0x10FFFFFF),
-                                        RoundedCornerShape(8.dp)
-                                    )
-                                    .clickable {
-                                        localPassphraseInput = preset
-                                        viewModel.saveVoiceMfaPassphrase(preset)
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = when (preset) {
-                                        "prahari shield unlock" -> "Shield"
-                                        "unlock my device" -> "Unlock"
-                                        else -> "Passport"
-                                    },
-                                    color = if (isSelected) Color.White else textSecondary,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                )
-                            }
-                        }
-                    }
                 }
             }
 

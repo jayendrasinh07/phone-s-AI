@@ -25,7 +25,7 @@ configurations.all {
 
 android {
   namespace = "com.example"
-  compileSdk { version = release(36) { minorApiLevel = 1 } }
+  compileSdk = 36
 
   defaultConfig {
     applicationId = "com.aistudio.prahari.kpwzqd"
@@ -45,12 +45,6 @@ android {
       keyAlias = "upload"
       keyPassword = System.getenv("KEY_PASSWORD")
     }
-    create("debugConfig") {
-      storeFile = file("${rootDir}/debug.keystore")
-      storePassword = "android"
-      keyAlias = "androiddebugkey"
-      keyPassword = "android"
-    }
   }
 
   buildTypes {
@@ -60,7 +54,7 @@ android {
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       signingConfig = signingConfigs.getByName("release")
     }
-    debug { signingConfig = signingConfigs.getByName("debugConfig") }
+    // Use Android's standard debug signing key for reproducible local builds.
   }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11
@@ -115,7 +109,7 @@ dependencies {
   // WorkManager for bedtime alerts
   implementation("androidx.work:work-runtime-ktx:2.9.0")
 
-  // ML Kit Face Detection & TensorFlow Lite & MediaPipe Tasks Text
+  // Local text embeddings for Nova memory search
   implementation("com.google.mediapipe:tasks-text:0.10.14")
   val ktorVersion = "2.3.11"
   implementation("io.ktor:ktor-client-core:$ktorVersion")
@@ -125,12 +119,7 @@ dependencies {
   implementation("io.ktor:ktor-serialization-kotlinx-json:$ktorVersion")
   implementation("com.google.ai.client.generativeai:generativeai:0.9.0")
   implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")
-  implementation(libs.play.services.mlkit.face.detection)
   implementation(libs.tensorflow.lite)
-  implementation(libs.tensorflow.lite.support) {
-      exclude(group = "org.tensorflow", module = "tensorflow-lite-api")
-      exclude(group = "org.tensorflow", module = "tensorflow-lite-support-api")
-  }
 
   // Uncomment to use Firestore:
   // implementation(libs.firebase.firestore)
@@ -194,4 +183,3 @@ tasks.register("downloadVectorModel") {
 tasks.named("preBuild") {
     dependsOn("downloadVectorModel")
 }
-

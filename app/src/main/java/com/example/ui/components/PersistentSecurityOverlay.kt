@@ -43,7 +43,6 @@ fun PersistentSecurityOverlay(
 ) {
     val context = LocalContext.current
     val isServiceActive by viewModel.isServiceActive.collectAsState()
-    val isFaceEnrolled by viewModel.isFaceEnrolled.collectAsState()
     val isRobotEnabled by viewModel.isRobotEnabled.collectAsState()
     val intruderLogs by viewModel.intruderLogs.collectAsState()
     val intruderGuardEnabled by viewModel.intruderGuardEnabled.collectAsState()
@@ -520,10 +519,10 @@ fun PersistentSecurityOverlay(
                             )
                             StatusIndicatorCard(
                                 modifier = Modifier.weight(1f),
-                                label = "Biometrics",
-                                value = if (isFaceEnrolled) "ENROLLED" else "SETUP NEEDED",
-                                color = if (isFaceEnrolled) Color(0xFF00FF66) else Color(0xFFFF9900),
-                                icon = Icons.Default.Face
+                                label = "AI Companion",
+                                value = if (isRobotEnabled) "ENABLED" else "OFF",
+                                color = if (isRobotEnabled) Color(0xFF00FF66) else Color(0xFFFF9900),
+                                icon = Icons.Default.SmartToy
                             )
                         }
 

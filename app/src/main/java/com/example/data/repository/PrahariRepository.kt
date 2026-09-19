@@ -11,9 +11,7 @@ import kotlinx.coroutines.withContext
 class PrahariRepository(private val database: AppDatabase) {
     private val notificationDao = database.notificationDao()
     private val intruderLogDao = database.intruderLogDao()
-    private val faceEmbeddingDao = database.faceEmbeddingDao()
     private val settingDao = database.settingDao()
-    private val faceAuthLogDao = database.faceAuthLogDao()
 
     val allNotifications: Flow<List<NotificationEntity>> = notificationDao.getAllNotifications()
     val privateNotifications: Flow<List<NotificationEntity>> = notificationDao.getPrivateNotifications()
@@ -21,7 +19,6 @@ class PrahariRepository(private val database: AppDatabase) {
     val notificationCount: Flow<Int> = notificationDao.getCount()
 
     val allIntruderLogs: Flow<List<IntruderEntity>> = intruderLogDao.getAllLogs()
-    val allFaceAuthLogs: Flow<List<FaceAuthLogEntity>> = faceAuthLogDao.getAllLogs()
 
     suspend fun insertNotification(notification: NotificationEntity) = withContext(Dispatchers.IO) {
         notificationDao.insert(notification)
@@ -51,22 +48,6 @@ class PrahariRepository(private val database: AppDatabase) {
         intruderLogDao.deleteAll()
     }
 
-    suspend fun getEmbeddings(label: String): List<FaceEmbeddingEntity> = withContext(Dispatchers.IO) {
-        faceEmbeddingDao.getEmbeddingsByLabel(label)
-    }
-
-    suspend fun insertFaceEmbedding(embedding: FaceEmbeddingEntity) = withContext(Dispatchers.IO) {
-        faceEmbeddingDao.insert(embedding)
-    }
-
-    suspend fun clearFaceEmbeddings(label: String) = withContext(Dispatchers.IO) {
-        faceEmbeddingDao.deleteByLabel(label)
-    }
-
-    suspend fun clearAllFaceEmbeddings() = withContext(Dispatchers.IO) {
-        faceEmbeddingDao.deleteAll()
-    }
-
     suspend fun saveSetting(key: String, value: String) = withContext(Dispatchers.IO) {
         settingDao.insert(SettingEntity(key, value))
     }
@@ -77,18 +58,6 @@ class PrahariRepository(private val database: AppDatabase) {
 
     fun getSettingFlow(key: String, defaultValue: String): Flow<String> {
         return settingDao.getSettingFlow(key).map { it?.value ?: defaultValue }
-    }
-
-    suspend fun insertFaceAuthLog(log: FaceAuthLogEntity): Long = withContext(Dispatchers.IO) {
-        faceAuthLogDao.insert(log)
-    }
-
-    suspend fun deleteFaceAuthLogById(id: Long) = withContext(Dispatchers.IO) {
-        faceAuthLogDao.deleteById(id)
-    }
-
-    suspend fun clearAllFaceAuthLogs() = withContext(Dispatchers.IO) {
-        faceAuthLogDao.deleteAll()
     }
 
     // --- Trusted Contacts (Agentic Bot Whitelist) ---

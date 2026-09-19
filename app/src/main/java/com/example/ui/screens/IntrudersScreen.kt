@@ -23,7 +23,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.db.IntruderEntity
-import com.example.data.db.FaceAuthLogEntity
 import com.example.ui.PrahariViewModel
 import coil.compose.AsyncImage
 import androidx.compose.ui.layout.ContentScale
@@ -38,8 +37,6 @@ fun IntrudersScreen(
     onNavigateBack: () -> Unit
 ) {
     val intruderLogs by viewModel.intruderLogs.collectAsState()
-    val faceAuthLogs by viewModel.faceAuthLogs.collectAsState()
-    var selectedTab by remember { mutableStateOf(0) }
 
     val isCalmingActive by viewModel.isCalmingModeActive.collectAsState()
     val baseBackground = if (isCalmingActive) Color(0xFF05070A) else Color(0xFF0B0F17)
@@ -91,270 +88,71 @@ fun IntrudersScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Dual Tab Selector
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(glassCardBg)
-                    .border(1.dp, glassCardBorder, RoundedCornerShape(14.dp))
-                    .padding(4.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (selectedTab == 0) neonAccent.copy(alpha = 0.25f) else Color.Transparent)
-                        .clickable { selectedTab = 0 }
-                        .padding(vertical = 10.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "INTRUDER SNAPS (${intruderLogs.size})",
-                        color = if (selectedTab == 0) textPrimary else textSecondary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        letterSpacing = 0.5.sp
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (selectedTab == 1) neonAccent.copy(alpha = 0.25f) else Color.Transparent)
-                        .clickable { selectedTab = 1 }
-                        .padding(vertical = 10.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "AUTH LOGS (${faceAuthLogs.size})",
-                        color = if (selectedTab == 1) textPrimary else textSecondary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        letterSpacing = 0.5.sp
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Sub-header info and Clear Actions
+            // Security event count
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (selectedTab == 0) "Captured Intruder Snapshots" else "Biometric Scan Timeline",
+                    text = "Security Events (${intruderLogs.size})",
                     color = textSecondary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp
                 )
-                if (selectedTab == 1 && faceAuthLogs.isNotEmpty()) {
-                    Text(
-                        text = "Clear All",
-                        color = warningColor,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .clickable { viewModel.clearAllFaceAuthLogs() }
-                            .padding(vertical = 4.dp, horizontal = 8.dp)
-                    )
-                }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Tab Views Content
-            if (selectedTab == 0) {
-                // Logs List
-                if (intruderLogs.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = Icons.Default.NoAccounts,
-                                contentDescription = "Empty",
-                                tint = textSecondary.copy(alpha = 0.4f),
-                                modifier = Modifier.size(56.dp)
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Text(
-                                text = "No unauthorized intrusion logs found.\nUse the 'Sim Intruder' trigger on home dashboard to test.",
-                                color = textSecondary,
-                                fontSize = 12.sp,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                        contentPadding = PaddingValues(bottom = 24.dp)
-                    ) {
-                        items(intruderLogs) { log ->
-                            IntruderLogCard(
-                                log = log,
-                                warningColor = warningColor,
-                                textPrimary = textPrimary,
-                                textSecondary = textSecondary,
-                                glassCardBg = glassCardBg,
-                                glassCardBorder = glassCardBorder,
-                                onNotOwnerConfirm = { confirmed ->
-                                    viewModel.confirmIntruderNotOwner(log.id, confirmed)
-                                },
-                                onDelete = {
-                                    viewModel.deleteIntruderLog(log.id)
-                                }
-                            )
-                        }
+            // Logs List
+            if (intruderLogs.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Default.NoAccounts,
+                            contentDescription = "Empty",
+                            tint = textSecondary.copy(alpha = 0.4f),
+                            modifier = Modifier.size(56.dp)
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "No unauthorized intrusion logs found.\nUse the 'Sim Intruder' trigger on home dashboard to test.",
+                            color = textSecondary,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center
+                        )
                     }
                 }
             } else {
-                // Auth Logs List
-                if (faceAuthLogs.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = Icons.Default.History,
-                                contentDescription = "Empty History",
-                                tint = textSecondary.copy(alpha = 0.4f),
-                                modifier = Modifier.size(56.dp)
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Text(
-                                text = "Biometric authentication history is empty.\nAttempts will log automatically on screen unlock.",
-                                color = textSecondary,
-                                fontSize = 12.sp,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = PaddingValues(bottom = 24.dp)
-                    ) {
-                        items(faceAuthLogs) { log ->
-                            FaceAuthLogCard(
-                                log = log,
-                                textPrimary = textPrimary,
-                                textSecondary = textSecondary,
-                                glassCardBg = glassCardBg,
-                                glassCardBorder = glassCardBorder,
-                                onDelete = {
-                                    viewModel.deleteFaceAuthLog(log.id)
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun FaceAuthLogCard(
-    log: FaceAuthLogEntity,
-    textPrimary: Color,
-    textSecondary: Color,
-    glassCardBg: Color,
-    glassCardBorder: Color,
-    onDelete: () -> Unit
-) {
-    val dateStr = SimpleDateFormat("dd MMM yyyy, HH:mm:ss", Locale.getDefault()).format(Date(log.timestamp))
-    val isSuccess = log.isOwnerMatched
-    val statusColor = if (isSuccess) Color(0xFF00FF66) else Color(0xFFFF3366)
-    val icon = if (isSuccess) Icons.Default.CheckCircle else Icons.Default.Cancel
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(glassCardBg)
-            .border(1.dp, glassCardBorder, RoundedCornerShape(16.dp))
-            .padding(14.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(statusColor.copy(alpha = 0.15f))
-                    .border(1.dp, statusColor.copy(alpha = 0.3f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = log.status,
-                    tint = statusColor,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.width(14.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    contentPadding = PaddingValues(bottom = 24.dp)
                 ) {
-                    Text(
-                        text = log.status.uppercase(),
-                        color = statusColor,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        letterSpacing = 0.5.sp
-                    )
-                    Text(
-                        text = dateStr,
-                        color = textSecondary,
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
+                    items(intruderLogs) { log ->
+                        IntruderLogCard(
+                            log = log,
+                            warningColor = warningColor,
+                            textPrimary = textPrimary,
+                            textSecondary = textSecondary,
+                            glassCardBg = glassCardBg,
+                            glassCardBorder = glassCardBorder,
+                            onNotOwnerConfirm = { confirmed ->
+                                viewModel.confirmIntruderNotOwner(log.id, confirmed)
+                            },
+                            onDelete = {
+                                viewModel.deleteIntruderLog(log.id)
+                            }
+                        )
+                    }
                 }
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = log.details,
-                    color = textPrimary,
-                    fontSize = 12.sp
-                )
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
-
-            IconButton(
-                onClick = onDelete,
-                modifier = Modifier.size(28.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = "Delete Log",
-                    tint = textSecondary.copy(alpha = 0.6f),
-                    modifier = Modifier.size(14.dp)
-                )
-            }
         }
     }
 }

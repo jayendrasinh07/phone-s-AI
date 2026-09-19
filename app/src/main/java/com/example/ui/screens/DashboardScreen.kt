@@ -63,7 +63,6 @@ fun DashboardScreen(
     onNavigateToNotifications: () -> Unit,
     onNavigateToIntruders: () -> Unit,
     onNavigateToBedtime: () -> Unit,
-    onNavigateToEnrollment: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToTrustedContacts: () -> Unit,
     onNavigateToNovaVault: () -> Unit
@@ -75,7 +74,6 @@ fun DashboardScreen(
 
     val isServiceActive by viewModel.isServiceActive.collectAsState()
     val isRobotEnabled by viewModel.isRobotEnabled.collectAsState()
-    val isFaceEnrolled by viewModel.isFaceEnrolled.collectAsState()
     val notifications by viewModel.allNotifications.collectAsState()
     val intruderLogs by viewModel.intruderLogs.collectAsState()
 
@@ -196,7 +194,7 @@ fun DashboardScreen(
                         )
                     }
 
-                    // Face Enrollment Status Quick Ring
+                    // Quick access to assistant settings
                     Box(
                         modifier = Modifier
                             .size(44.dp)
@@ -204,16 +202,16 @@ fun DashboardScreen(
                             .background(glassCardBg)
                             .border(
                                 1.dp,
-                                if (isFaceEnrolled) Color(0xFF00FF66) else Color(0xFFFF9900),
+                                neonAccent,
                                 CircleShape
                             )
-                            .clickable { onNavigateToEnrollment() },
+                            .clickable { onNavigateToSettings() },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = if (isFaceEnrolled) Icons.Default.VerifiedUser else Icons.Default.Face,
-                            contentDescription = "Enroll",
-                            tint = if (isFaceEnrolled) Color(0xFF00FF66) else Color(0xFFFF9900),
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Settings",
+                            tint = neonAccent,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -377,18 +375,6 @@ fun DashboardScreen(
                     Divider(color = Color(0x10FFFFFF), modifier = Modifier.padding(vertical = 4.dp))
 
                     ListItemRow(
-                        title = "Face Privacy Shield",
-                        description = "Enroll owner biometric templates",
-                        icon = Icons.Default.Face,
-                        onClick = onNavigateToEnrollment,
-                        textPrimary = textPrimary,
-                        textSecondary = textSecondary,
-                        neonAccent = neonAccent
-                    )
-
-                    Divider(color = Color(0x10FFFFFF), modifier = Modifier.padding(vertical = 4.dp))
-
-                    ListItemRow(
                         title = "Intelligent Responder",
                         description = "Auto-replies & Whitelist setup",
                         icon = Icons.Default.ContactPhone,
@@ -402,7 +388,7 @@ fun DashboardScreen(
 
                     ListItemRow(
                         title = "Guardian Settings",
-                        description = "Configure thresholds & alerts",
+                        description = "Configure assistant & alerts",
                         icon = Icons.Default.Settings,
                         onClick = onNavigateToSettings,
                         textPrimary = textPrimary,

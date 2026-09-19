@@ -12,22 +12,18 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     entities = [
         NotificationEntity::class,
         IntruderEntity::class,
-        FaceEmbeddingEntity::class,
         SettingEntity::class,
-        FaceAuthLogEntity::class,
         TrustedContactEntity::class,
         NovaMemoryEntity::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun notificationDao(): NotificationDao
     abstract fun intruderLogDao(): IntruderLogDao
-    abstract fun faceEmbeddingDao(): FaceEmbeddingDao
     abstract fun settingDao(): SettingDao
-    abstract fun faceAuthLogDao(): FaceAuthLogDao
     abstract fun trustedContactDao(): TrustedContactDao
     abstract fun novaMemoryDao(): NovaMemoryDao
 
@@ -92,6 +88,15 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        // Remove retired biometric data without resetting messages, contacts or memories.
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS face_embeddings")
+                db.execSQL("DROP TABLE IF EXISTS face_auth_logs")
+                db.execSQL("DELETE FROM settings WHERE `key` IN ('confidence_threshold', 'voice_mfa_enabled', 'voice_mfa_passphrase')")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -99,7 +104,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "prahari_database"
                 )
-                    .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+                    .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
                     .fallbackToDestructiveMigration()
                     .build()
                 INSTANCE = instance

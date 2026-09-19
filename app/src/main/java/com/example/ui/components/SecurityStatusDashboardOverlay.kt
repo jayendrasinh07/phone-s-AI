@@ -86,7 +86,7 @@ fun SecurityStatusDashboardOverlay(
     val stateDesc = when (securityState) {
         "Active" -> "All protective background engines are fully armed and ready."
         "Locked" -> "Device access is restricted. Verification overlay is on standby."
-        "Monitoring" -> "Front lens analyzing face biometrics against owner signature."
+        "Monitoring" -> "Monitoring device security events and notification privacy."
         else -> "Engage the security module to activate Prahari systems."
     }
 

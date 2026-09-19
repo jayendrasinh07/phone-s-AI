@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.sp
 
 enum class RobotState {
     HAPPY,     // Secure, operational, smiling
-    ALERT,     // Face verification running, scanning
+    ALERT,     // Security monitoring active
     WARNING,   // Intruder detected, warning flashing
     SLEEPING,  // Protection disabled, eyes closed
     TALKING    // Currently speaking or responding

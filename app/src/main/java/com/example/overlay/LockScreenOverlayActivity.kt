@@ -16,7 +16,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.content.ContextCompat
 import com.example.data.DebugLogManager
 import com.example.data.db.AppDatabase
-import com.example.data.db.FaceEmbeddingEntity
 import com.example.data.db.NotificationEntity
 import com.example.data.repository.PrahariRepository
 import com.example.voice.TtsManager
@@ -33,11 +32,6 @@ class LockScreenOverlayActivity : ComponentActivity() {
     private val _notifications = MutableStateFlow<List<NotificationEntity>>(emptyList())
     private val _batteryPercent = MutableStateFlow(100)
     private val _isCharging = MutableStateFlow(false)
-    private val _isOwnerMatched = MutableStateFlow(false)
-    private val _isCameraScanning = MutableStateFlow(false)
-    private val _storedEmbeddings = MutableStateFlow<List<FaceEmbeddingEntity>>(emptyList())
-    private val _voiceMfaEnabled = MutableStateFlow(true)
-    private val _voiceMfaPassphrase = MutableStateFlow("prahari shield unlock")
     private val _isRobotEnabled = MutableStateFlow(true)
 
     private val receiver = object : BroadcastReceiver() {
@@ -144,15 +138,8 @@ class LockScreenOverlayActivity : ComponentActivity() {
         }
 
         activityScope.launch {
-            _storedEmbeddings.value = repository.getEmbeddings("owner")
-            _voiceMfaEnabled.value = repository.getSetting("voice_mfa_enabled", "true") == "true"
-            _voiceMfaPassphrase.value = repository.getSetting("voice_mfa_passphrase", "prahari shield unlock")
             _isRobotEnabled.value = repository.getSetting("is_robot_enabled", "true") == "true"
         }
-    }
-
-    private fun triggerFaceScanning() {
-        // Face scanning disabled
     }
 
     override fun onDestroy() {

@@ -7,10 +7,8 @@ import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.db.AppDatabase
-import com.example.data.db.FaceEmbeddingEntity
 import com.example.data.db.IntruderEntity
 import com.example.data.db.NotificationEntity
-import com.example.data.db.FaceAuthLogEntity
 import com.example.data.db.TrustedContactEntity
 import com.example.data.repository.PrahariRepository
 import com.example.service.GuardianForegroundService
@@ -26,7 +24,6 @@ class PrahariViewModel(application: Application) : AndroidViewModel(application)
 
     val allNotifications: StateFlow<List<NotificationEntity>>
     val intruderLogs: StateFlow<List<IntruderEntity>>
-    val faceAuthLogs: StateFlow<List<FaceAuthLogEntity>>
     val allTrustedContacts: StateFlow<List<TrustedContactEntity>>
     val aiEngineStatus: StateFlow<String> = com.example.service.LlmRouter.activeEngineStatus
     
@@ -156,18 +153,6 @@ class PrahariViewModel(application: Application) : AndroidViewModel(application)
         com.example.voice.BedtimeAlertManager.dismissAlert()
     }
 
-    private val _confidenceThreshold = MutableStateFlow(0.75f)
-    val confidenceThreshold: StateFlow<Float> = _confidenceThreshold
-
-    private val _voiceMfaEnabled = MutableStateFlow(true)
-    val voiceMfaEnabled: StateFlow<Boolean> = _voiceMfaEnabled
-
-    private val _voiceMfaPassphrase = MutableStateFlow("prahari shield unlock")
-    val voiceMfaPassphrase: StateFlow<String> = _voiceMfaPassphrase
-
-    private val _isFaceEnrolled = MutableStateFlow(false)
-    val isFaceEnrolled: StateFlow<Boolean> = _isFaceEnrolled
-
     init {
         val database = AppDatabase.getDatabase(application)
         repository = PrahariRepository(database)
@@ -178,8 +163,6 @@ class PrahariViewModel(application: Application) : AndroidViewModel(application)
         intruderLogs = repository.allIntruderLogs
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-        faceAuthLogs = repository.allFaceAuthLogs
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
         allTrustedContacts = repository.allTrustedContacts
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -206,9 +189,6 @@ class PrahariViewModel(application: Application) : AndroidViewModel(application)
             _bedtimeAlertEnabled.value = repository.getSetting("bedtime_enabled", "true") == "true"
             _bedtimeTime.value = repository.getSetting("bedtime_time", "23:00")
             _bedtimePhrase.value = repository.getSetting("bedtime_phrase", "Boss, sone ka time ho gaya hai. Kal ke liye energy bacha ke rakho.")
-            _confidenceThreshold.value = repository.getSetting("confidence_threshold", "0.75").toFloatOrNull() ?: 0.75f
-            _voiceMfaEnabled.value = repository.getSetting("voice_mfa_enabled", "true") == "true"
-            _voiceMfaPassphrase.value = repository.getSetting("voice_mfa_passphrase", "prahari shield unlock")
             
             _isCalmingModeActive.value = repository.getSetting("calming_mode_active", "false") == "true"
             _robotThemeColor.value = repository.getSetting("robot_theme_color", "#2D7FF9")
@@ -216,12 +196,16 @@ class PrahariViewModel(application: Application) : AndroidViewModel(application)
             _robotVoiceSpeed.value = repository.getSetting("robot_voice_speed", "1.0").toFloatOrNull() ?: 1.0f
 
             val prefs = context.getSharedPreferences("prahari_prefs", Context.MODE_PRIVATE)
+            prefs.edit()
+                .remove("fallback_match_as_owner")
+                .remove("confidence_threshold")
+                .remove("voice_mfa_enabled")
+                .remove("voice_mfa_passphrase")
+                .apply()
             _groqKeys.value = com.example.service.LlmRouter.getKeys(context, "GROQ")
             _geminiKeys.value = com.example.service.LlmRouter.getKeys(context, "GEMINI")
             _llmEnginePreference.value = prefs.getString("LLM_ENGINE_PREFERENCE", "AUTO") ?: "AUTO"
 
-            val enrolledEmbeddings = repository.getEmbeddings("owner")
-            _isFaceEnrolled.value = enrolledEmbeddings.isNotEmpty()
 
             val savedGuard = repository.getSetting("is_guard_armed", "true") == "true"
             val savedRobot = repository.getSetting("is_robot_enabled", "true") == "true"
@@ -356,27 +340,6 @@ class PrahariViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun saveConfidenceThreshold(threshold: Float) {
-        _confidenceThreshold.value = threshold
-        viewModelScope.launch {
-            repository.saveSetting("confidence_threshold", threshold.toString())
-        }
-    }
-
-    fun saveVoiceMfaEnabled(enable: Boolean) {
-        _voiceMfaEnabled.value = enable
-        viewModelScope.launch {
-            repository.saveSetting("voice_mfa_enabled", enable.toString())
-        }
-    }
-
-    fun saveVoiceMfaPassphrase(passphrase: String) {
-        _voiceMfaPassphrase.value = passphrase
-        viewModelScope.launch {
-            repository.saveSetting("voice_mfa_passphrase", passphrase)
-        }
-    }
-
     fun addGroqKey(key: String) {
         if (key.isBlank()) return
         com.example.service.LlmRouter.addKey(context, "GROQ", key)
@@ -403,28 +366,6 @@ class PrahariViewModel(application: Application) : AndroidViewModel(application)
         _llmEnginePreference.value = pref
         viewModelScope.launch {
             context.getSharedPreferences("prahari_prefs", Context.MODE_PRIVATE).edit().putString("LLM_ENGINE_PREFERENCE", pref).apply()
-        }
-    }
-
-    /**
-     * Enrolls owner face into room database
-     */
-    fun enrollOwnerFace(embedding: FloatArray) {
-        viewModelScope.launch {
-            val embeddingString = embedding.joinToString(",")
-            val entity = FaceEmbeddingEntity(
-                label = "owner",
-                embeddingString = embeddingString
-            )
-            repository.insertFaceEmbedding(entity)
-            _isFaceEnrolled.value = true
-        }
-    }
-
-    fun clearOwnerFace() {
-        viewModelScope.launch {
-            repository.clearFaceEmbeddings("owner")
-            _isFaceEnrolled.value = false
         }
     }
 
@@ -483,30 +424,6 @@ class PrahariViewModel(application: Application) : AndroidViewModel(application)
     fun deleteIntruderLog(id: Long) {
         viewModelScope.launch {
             repository.deleteIntruderLogById(id)
-        }
-    }
-
-    fun logFaceAuthAttempt(status: String, details: String, isOwnerMatched: Boolean) {
-        viewModelScope.launch {
-            val log = FaceAuthLogEntity(
-                timestamp = System.currentTimeMillis(),
-                status = status,
-                details = details,
-                isOwnerMatched = isOwnerMatched
-            )
-            repository.insertFaceAuthLog(log)
-        }
-    }
-
-    fun deleteFaceAuthLog(id: Long) {
-        viewModelScope.launch {
-            repository.deleteFaceAuthLogById(id)
-        }
-    }
-
-    fun clearAllFaceAuthLogs() {
-        viewModelScope.launch {
-            repository.clearAllFaceAuthLogs()
         }
     }
 

@@ -18,7 +18,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -33,7 +32,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.db.NotificationEntity
-import com.example.data.db.FaceEmbeddingEntity
 import com.example.ui.components.PrahariRobotView
 import com.example.ui.components.RobotState
 import com.example.ui.components.RobotType
@@ -48,16 +46,8 @@ fun LockScreenOverlayContent(
     notificationsFlow: StateFlow<List<NotificationEntity>>,
     batteryPercentFlow: StateFlow<Int>,
     isChargingFlow: StateFlow<Boolean>,
-    isOwnerMatchedFlow: StateFlow<Boolean> = kotlinx.coroutines.flow.MutableStateFlow(true),
-    isCameraScanningFlow: StateFlow<Boolean> = kotlinx.coroutines.flow.MutableStateFlow(false),
-    storedEmbeddingsFlow: StateFlow<List<FaceEmbeddingEntity>> = kotlinx.coroutines.flow.MutableStateFlow(emptyList()),
-    voiceMfaEnabledFlow: StateFlow<Boolean> = kotlinx.coroutines.flow.MutableStateFlow(false),
-    voiceMfaPassphraseFlow: StateFlow<String> = kotlinx.coroutines.flow.MutableStateFlow(""),
     isRobotEnabledFlow: StateFlow<Boolean> = com.example.service.GuardianForegroundService.isRobotEnabled,
     onDismiss: () -> Unit,
-    onScanOwner: () -> Unit = {},
-    onVerificationSuccess: (FloatArray, android.graphics.Bitmap) -> Unit = { _, _ -> },
-    onVerificationFailure: (String) -> Unit = {},
     isActivityMode: Boolean = false
 ) {
     val isRobotEnabled by isRobotEnabledFlow.collectAsState()
@@ -267,7 +257,6 @@ fun LockScreenOverlayContent(
                         items(notifications.take(2)) { notification ->
                             NotificationOverlayCard(
                                 notification = notification,
-                                isOwnerMatched = false, // Always keep private notifications safely blurred on the secure lock screen
                                 neonAccent = Color(0xFF2D7FF9),
                                 textPrimary = Color.White,
                                 textSecondary = Color.White.copy(alpha = 0.7f),
@@ -317,14 +306,13 @@ fun LockScreenOverlayContent(
 @Composable
 fun NotificationOverlayCard(
     notification: NotificationEntity,
-    isOwnerMatched: Boolean,
     neonAccent: Color,
     textPrimary: Color,
     textSecondary: Color,
     glassCardBg: Color,
     glassCardBorder: Color
 ) {
-    val shouldBlur = notification.isPrivate && !isOwnerMatched
+    val hidePrivateContent = notification.isPrivate
 
     Row(
         modifier = Modifier
@@ -369,7 +357,7 @@ fun NotificationOverlayCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (shouldBlur) "🔒 WhatsApp Secure Msg" else notification.sender,
+                    text = if (hidePrivateContent) "🔒 Private notification" else notification.sender,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium.copy(
@@ -389,14 +377,14 @@ fun NotificationOverlayCard(
             }
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = if (shouldBlur) "Contents blurred. Verify owner face to show." else notification.text,
+                text = if (hidePrivateContent) "Unlock your phone to view this notification." else notification.text,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodySmall.copy(
-                    color = if (shouldBlur) textSecondary.copy(alpha = 0.5f) else textSecondary,
-                    fontFamily = if (shouldBlur) FontFamily.Monospace else FontFamily.Default
+                    color = textSecondary,
+                    fontFamily = if (hidePrivateContent) FontFamily.Monospace else FontFamily.Default
                 ),
-                modifier = if (shouldBlur) Modifier.blur(4.dp) else Modifier
+                modifier = Modifier
             )
         }
     }

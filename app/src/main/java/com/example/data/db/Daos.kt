@@ -46,21 +46,6 @@ interface IntruderLogDao {
 }
 
 @Dao
-interface FaceEmbeddingDao {
-    @Query("SELECT * FROM face_embeddings WHERE label = :label")
-    suspend fun getEmbeddingsByLabel(label: String): List<FaceEmbeddingEntity>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insert(embedding: FaceEmbeddingEntity)
-
-    @Query("DELETE FROM face_embeddings WHERE label = :label")
-    suspend fun deleteByLabel(label: String)
-
-    @Query("DELETE FROM face_embeddings")
-    suspend fun deleteAll()
-}
-
-@Dao
 interface SettingDao {
     @Query("SELECT * FROM settings WHERE `key` = :key")
     suspend fun getSetting(key: String): SettingEntity?
@@ -73,21 +58,6 @@ interface SettingDao {
 
     @Query("DELETE FROM settings WHERE `key` = :key")
     suspend fun deleteByKey(key: String)
-}
-
-@Dao
-interface FaceAuthLogDao {
-    @Query("SELECT * FROM face_auth_logs ORDER BY timestamp DESC")
-    fun getAllLogs(): Flow<List<FaceAuthLogEntity>>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insert(log: FaceAuthLogEntity): Long
-
-    @Query("DELETE FROM face_auth_logs WHERE id = :id")
-    suspend fun deleteById(id: Long)
-
-    @Query("DELETE FROM face_auth_logs")
-    suspend fun deleteAll()
 }
 
 @Dao

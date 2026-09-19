@@ -1,4 +1,6 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.net.URL
+import java.io.File
 
 plugins {
   alias(libs.plugins.android.application)
@@ -7,6 +9,18 @@ plugins {
   alias(libs.plugins.roborazzi)
   alias(libs.plugins.secrets)
   alias(libs.plugins.google.services)
+  id("org.jetbrains.kotlin.plugin.serialization") version "2.2.10"
+}
+
+configurations.all {
+    resolutionStrategy {
+        force("io.ktor:ktor-client-core:2.3.11")
+        force("io.ktor:ktor-client-android:2.3.11")
+        force("io.ktor:ktor-client-okhttp:2.3.11")
+        force("io.ktor:ktor-client-content-negotiation:2.3.11")
+        force("io.ktor:ktor-serialization-kotlinx-json:2.3.11")
+        force("com.google.ai.client.generativeai:generativeai:0.9.0")
+    }
 }
 
 android {
@@ -89,6 +103,7 @@ dependencies {
   // implementation(libs.androidx.datastore.preferences)
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.runtime.ktx)
+  implementation(libs.androidx.lifecycle.service)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
   implementation(libs.androidx.navigation.compose)
   implementation(libs.androidx.room.ktx)
@@ -100,7 +115,16 @@ dependencies {
   // WorkManager for bedtime alerts
   implementation("androidx.work:work-runtime-ktx:2.9.0")
 
-  // ML Kit Face Detection & TensorFlow Lite
+  // ML Kit Face Detection & TensorFlow Lite & MediaPipe Tasks Text
+  implementation("com.google.mediapipe:tasks-text:0.10.14")
+  val ktorVersion = "2.3.11"
+  implementation("io.ktor:ktor-client-core:$ktorVersion")
+  implementation("io.ktor:ktor-client-android:$ktorVersion")
+  implementation("io.ktor:ktor-client-okhttp:$ktorVersion")
+  implementation("io.ktor:ktor-client-content-negotiation:$ktorVersion")
+  implementation("io.ktor:ktor-serialization-kotlinx-json:$ktorVersion")
+  implementation("com.google.ai.client.generativeai:generativeai:0.9.0")
+  implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")
   implementation(libs.play.services.mlkit.face.detection)
   implementation(libs.tensorflow.lite)
   implementation(libs.tensorflow.lite.support) {
@@ -124,7 +148,7 @@ dependencies {
   implementation(libs.logging.interceptor)
   implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
-  // implementation(libs.play.services.location)
+  implementation(libs.play.services.location)
   implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
@@ -144,5 +168,30 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)
   "ksp"(libs.moshi.kotlin.codegen)
+}
+
+tasks.register("downloadVectorModel") {
+    val destDir = file("src/main/assets")
+    val destFile = file("src/main/assets/text_embedder.tflite")
+
+    doLast {
+        if (!destFile.exists()) {
+            println("Downloading Universal Sentence Encoder model...")
+            destDir.mkdirs()
+            URL("https://storage.googleapis.com/mediapipe-models/text_embedder/universal_sentence_encoder/float32/1/universal_sentence_encoder.tflite")
+                .openStream().use { input ->
+                    destFile.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
+                }
+            println("Download complete!")
+        } else {
+            println("Model already exists. Skipping download.")
+        }
+    }
+}
+
+tasks.named("preBuild") {
+    dependsOn("downloadVectorModel")
 }
 

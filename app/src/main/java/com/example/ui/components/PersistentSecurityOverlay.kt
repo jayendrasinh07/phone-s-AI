@@ -11,6 +11,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -41,92 +43,75 @@ fun PersistentSecurityOverlay(
 ) {
     val context = LocalContext.current
     val isServiceActive by viewModel.isServiceActive.collectAsState()
-    val isGuardArmed by viewModel.isGuardArmed.collectAsState()
     val isFaceEnrolled by viewModel.isFaceEnrolled.collectAsState()
+    val isRobotEnabled by viewModel.isRobotEnabled.collectAsState()
     val intruderLogs by viewModel.intruderLogs.collectAsState()
     val intruderGuardEnabled by viewModel.intruderGuardEnabled.collectAsState()
     val bedtimeAlertEnabled by viewModel.bedtimeAlertEnabled.collectAsState()
 
+    var isConsoleOpen by remember { mutableStateOf(false) }
     var isExpanded by remember { mutableStateOf(false) }
     var privacyDimLevel by remember { mutableStateOf(0.0f) } // slider 0.0 to 0.85
 
-    // Interactive AI Security Robot States
+    // Auto-collapse timer for the animated widget (3 seconds)
+    LaunchedEffect(isExpanded) {
+        if (isExpanded) {
+            kotlinx.coroutines.delay(3000)
+            isExpanded = false
+        }
+    }
+
+    // Interactive AI Security Robot States collected from ViewModel
     var robotQueryText by remember { mutableStateOf("") }
-    var robotReplyText by remember(isGuardArmed, intruderLogs) {
-        mutableStateOf(
-            if (intruderLogs.isNotEmpty()) {
-                "Boss! 🚨 Alarming news! Maine ${intruderLogs.size} intruders detect kiye hain! Ek baar unki details check kijiye aur alert rahiye!"
-            } else if (isGuardArmed) {
-                "Namaste Boss! 🛡️ Main active hoon aur aapki privacy ko lock screen se monitor kar raha hoon. Sab kuch safe hai!"
-            } else {
-                "Aapki protection off hai, Boss! 😴 Koshish karein ki mujhe jald se jald engage karein taaki aapka phone aur privacy secure rahe!"
-            }
-        )
-    }
-    
-    var robotMood by remember(isServiceActive, intruderLogs) {
-        mutableStateOf(
-            if (intruderLogs.isNotEmpty()) {
-                RobotState.WARNING
-            } else if (isServiceActive) {
-                RobotState.HAPPY
-            } else {
-                RobotState.SLEEPING
-            }
-        )
-    }
+    val robotReplyText by viewModel.aiRobotReply.collectAsState()
+    val robotMood by viewModel.robotMood.collectAsState()
+    val isAiLoading by viewModel.isAiLoading.collectAsState()
 
     // Interactive speech controller for typed commands or chip taps
     val handleRobotAction: (String) -> Unit = { rawQuery ->
         val q = rawQuery.trim().lowercase()
-        robotMood = RobotState.TALKING
         
         when {
             q.contains("start") || q.contains("on") || q.contains("activate") || q.contains("chalu") || q.contains("arm") || q.contains("engage") -> {
                 viewModel.saveGuardArmed(true)
-                robotReplyText = "Ji Boss! 🛡️ Guardian system active kar diya hai. Main poori tarah se alert aur active hoon!"
-                robotMood = RobotState.HAPPY
+                viewModel.setRobotReply("Ji Boss! 🛡️ Guardian system active kar diya hai. Main poori tarah se alert aur active hoon!")
+                viewModel.setRobotMood(RobotState.HAPPY)
                 com.example.voice.TtsManager.getInstance(context).speak("Ji Boss! Security system active kar diya hai. Main poori tarah se alert hoon.")
             }
             q.contains("stop") || q.contains("off") || q.contains("deactivate") || q.contains("band") || q.contains("disarm") || q.contains("sleep") -> {
                 viewModel.saveGuardArmed(false)
-                robotReplyText = "Ji Boss! 😴 Maine protection sleeping state par dal di hai. Suraksha ab aapke haath me hai!"
-                robotMood = RobotState.SLEEPING
+                viewModel.setRobotReply("Ji Boss! 😴 Maine protection sleeping state par dal di hai. Suraksha ab aapke haath me hai!")
+                viewModel.setRobotMood(RobotState.SLEEPING)
                 com.example.voice.TtsManager.getInstance(context).speak("Ji Boss! Maine protection sleeping state par dal di hai.")
             }
             q.contains("dim") || q.contains("privacy") || q.contains("shade") || q.contains("screen") -> {
                 privacyDimLevel = 0.75f
-                robotReplyText = "Ambient Privacy dimmer engaged! 🌑 Maine screen ko 75% dark kar diya hai taaki koi onlooker na dekh sake!"
-                robotMood = RobotState.ALERT
+                viewModel.setRobotReply("Ambient Privacy dimmer engaged! 🌑 Maine screen ko 75% dark kar diya hai taaki koi onlooker na dekh sake!")
+                viewModel.setRobotMood(RobotState.ALERT)
                 com.example.voice.TtsManager.getInstance(context).speak("Ambient Privacy dimmer engaged, screen security protected!")
             }
             q.contains("undim") || q.contains("bright") || q.contains("clear") || q.contains("normal") -> {
                 privacyDimLevel = 0.0f
-                robotReplyText = "Screen dimmer removed! ☀️ Screen ab normal brightness par hai."
-                robotMood = RobotState.HAPPY
+                viewModel.setRobotReply("Screen dimmer removed! ☀️ Screen ab normal brightness par hai.")
+                viewModel.setRobotMood(RobotState.HAPPY)
                 com.example.voice.TtsManager.getInstance(context).speak("Dimmer removed. Screen is bright again.")
             }
             q.contains("status") || q.contains("report") || q.contains("kaise") || q.contains("kya") -> {
                 val activeStr = if (isServiceActive) "active aur fully armed" else "sleeping state mein"
                 val intrStr = if (intruderLogs.isNotEmpty()) "aur maine ${intruderLogs.size} intruders detect kiye hain! Please dhyan dijiye" else "aur koi intruder nahi mila hai, sab kuch safe hai"
-                robotReplyText = "Boss! 📊 Mera current status yeh hai: Main abhi $activeStr hoon $intrStr!"
-                robotMood = if (intruderLogs.isNotEmpty()) RobotState.WARNING else RobotState.HAPPY
-                com.example.voice.TtsManager.getInstance(context).speak(robotReplyText.replace("🛡️", "").replace("😴", "").replace("🚨", "").replace("📊", ""))
-            }
-            q.contains("hello") || q.contains("hi") || q.contains("namaste") || q.contains("hey") -> {
-                robotReplyText = "Namaste Boss! 🙏 Mera naam Prahari AI Bot hai. Main aapki privacy secure rakhne ke liye yahan hoon! Kuch help chahiye?"
-                robotMood = RobotState.HAPPY
-                com.example.voice.TtsManager.getInstance(context).speak("Namaste Boss! Mera naam Prahari AI Bot hai. Main aapki privacy secure rakhne ke liye yahan hoon.")
+                val reply = "Boss! 📊 Mera current status yeh hai: Main abhi $activeStr hoon $intrStr!"
+                viewModel.setRobotReply(reply)
+                viewModel.setRobotMood(if (intruderLogs.isNotEmpty()) RobotState.WARNING else RobotState.HAPPY)
+                com.example.voice.TtsManager.getInstance(context).speak(reply.replace("🛡️", "").replace("😴", "").replace("🚨", "").replace("📊", ""))
             }
             q.contains("intruder") || q.contains("simulate") || q.contains("test") -> {
                 viewModel.simulateIntruder()
-                robotReplyText = "Alert! Simulated intruder triggered! 🚨 Alarm voice sound active ho chuka hai!"
-                robotMood = RobotState.WARNING
+                viewModel.setRobotReply("Alert! Simulated intruder triggered! 🚨 Alarm voice sound active ho chuka hai!")
+                viewModel.setRobotMood(RobotState.WARNING)
             }
             else -> {
-                robotReplyText = "Samajh nahi aaya Boss! 🤔 Please niche diye quick action chips use karein, ya 'start guard', 'stop guard' type karein."
-                robotMood = RobotState.TALKING
-                com.example.voice.TtsManager.getInstance(context).speak("Samajh nahi aaya Boss! Please quick chips use karein.")
+                // Not a local system command -> route to Gemini AI to answer intelligently!
+                viewModel.queryPrahariBot(rawQuery)
             }
         }
     }
@@ -169,7 +154,7 @@ fun PersistentSecurityOverlay(
 
         // 2. Expanded Tech HUD Panel
         AnimatedVisibility(
-            visible = isExpanded,
+            visible = isConsoleOpen,
             enter = fadeIn(animationSpec = tween(300)) + slideInVertically(
                 initialOffsetY = { it },
                 animationSpec = tween(300, easing = FastOutSlowInEasing)
@@ -188,7 +173,7 @@ fun PersistentSecurityOverlay(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
                     ) {
-                        isExpanded = false
+                        isConsoleOpen = false
                     },
                 contentAlignment = Alignment.BottomCenter
             ) {
@@ -247,7 +232,7 @@ fun PersistentSecurityOverlay(
                             }
 
                             IconButton(
-                                onClick = { isExpanded = false },
+                                onClick = { isConsoleOpen = false },
                                 modifier = Modifier.testTag("close_hud_button")
                             ) {
                                 Icon(
@@ -272,13 +257,21 @@ fun PersistentSecurityOverlay(
                             // Glowing animated Robot Avatar
                             PrahariRobotView(
                                 state = robotMood,
-                                sizeDp = 76
+                                sizeDp = 76,
+                                type = RobotType.PRAHARI_AI
                             )
                             
                             Spacer(modifier = Modifier.width(12.dp))
                             
                             // Cyber Speech Bubble
                             Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Prahari AI Bot",
+                                    color = Color(0xFF2D7FF9),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(bottom = 4.dp, start = 2.dp)
+                                )
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -379,28 +372,32 @@ fun PersistentSecurityOverlay(
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        // Quick action suggestion chips row
+                        // Quick action suggestion chips row (Horizontal scrollable)
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            val chips = listOf("🛡️ Arm", "😴 Sleep", "🌑 Dim", "📊 Status")
-                            chips.forEach { label ->
+                            val chips = listOf(
+                                "🛡️ Arm Guard" to "start guard",
+                                "😴 Sleep Mode" to "stop guard",
+                                "💡 Security Tip" to "generate a smart custom mobile privacy tip",
+                                "🧘 Bedtime Fact" to "tell me a quick calming sleep fact or bedtime tip",
+                                "🌑 Privacy Dim" to "dim screen",
+                                "☀️ Normal Bright" to "undim screen",
+                                "📊 Status" to "status"
+                            )
+                            chips.forEach { (label, command) ->
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
+                                        .clip(RoundedCornerShape(10.dp))
                                         .background(Color(0x122D7FF9))
-                                        .border(1.dp, Color(0x202D7FF9), RoundedCornerShape(8.dp))
+                                        .border(1.dp, Color(0x202D7FF9), RoundedCornerShape(10.dp))
                                         .clickable {
-                                            val query = when (label) {
-                                                "🛡️ Arm" -> "start guard"
-                                                "😴 Sleep" -> "stop guard"
-                                                "🌑 Dim" -> "dim screen"
-                                                else -> "status"
-                                            }
-                                            handleRobotAction(query)
+                                            handleRobotAction(command)
                                         }
-                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                        .padding(horizontal = 12.dp, vertical = 8.dp)
                                 ) {
                                     Text(
                                         text = label,
@@ -538,32 +535,9 @@ fun PersistentSecurityOverlay(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Button(
-                                onClick = { viewModel.saveGuardArmed(!isGuardArmed) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(44.dp)
-                                    .testTag("toggle_service_hud_btn"),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (isGuardArmed) Color(0x1AFF4D4D) else Color(0x1A00FF66),
-                                    contentColor = if (isGuardArmed) Color(0xFFFF4D4D) else Color(0xFF00FF66)
-                                ),
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (isGuardArmed) Color(0x33FF4D4D) else Color(0x3300FF66)
-                                )
-                            ) {
-                                Text(
-                                    text = if (isGuardArmed) "Stop Guard" else "Start Guard",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-
-                            Button(
                                 onClick = { viewModel.saveIntruderToggle(!intruderGuardEnabled) },
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .fillMaxWidth()
                                     .height(44.dp)
                                     .testTag("toggle_intruder_hud_btn"),
                                 colors = ButtonDefaults.buttonColors(
@@ -588,43 +562,114 @@ fun PersistentSecurityOverlay(
             }
         }
 
-        // 3. Floating HUD Badge (Bottom-Right corner with interactive Robot)
-        if (!isExpanded) {
+        // 3. Floating HUD Action Button (Refactored into 2026-style Edge-Anchored Animated Minimized Widget)
+        if (!isConsoleOpen && isRobotEnabled) {
+            val infiniteTransition = rememberInfiniteTransition(label = "btn_glow")
+            val shadowAlpha by infiniteTransition.animateFloat(
+                initialValue = 0.12f,
+                targetValue = 0.28f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(1200, easing = EaseInOutSine),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "shadowAlpha"
+            )
+
             Box(
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
+                    .align(Alignment.CenterEnd)
                     .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(end = 12.dp, bottom = 80.dp) // Offset above standard bottom-bar layouts
+                    .padding(end = 0.dp) // Sticking flat on the right edge!
+                    .testTag("edge_anchored_widget_container")
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.clickable { isExpanded = true }
-                ) {
-                    val robotState = when {
-                        !isServiceActive -> RobotState.SLEEPING
-                        intruderLogs.isNotEmpty() -> RobotState.WARNING
-                        else -> RobotState.HAPPY
-                    }
-                    
-                    PrahariRobotView(
-                        state = robotState,
-                        sizeDp = 64
-                    )
-                    
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xFF0F141C).copy(alpha = 0.85f))
-                            .border(1.dp, if (isServiceActive) Color(0xFF00FF66).copy(alpha = 0.5f) else Color(0xFFFF9900).copy(alpha = 0.5f), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = if (isServiceActive) "ACTIVE" else "SLEEPY",
-                            color = if (isServiceActive) Color(0xFF00FF66) else Color(0xFFFF9900),
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.5.sp
+                // Soft neon background glow on the left edge of the widget
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .blur(8.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(Color(0xFF2D7FF9).copy(alpha = shadowAlpha * 0.8f), Color(0xFF00FF66).copy(alpha = shadowAlpha * 0.4f))
+                            ),
+                            shape = RoundedCornerShape(topStart = 50.dp, bottomStart = 50.dp)
                         )
+                )
+
+                // Interactive edge-anchored container pill
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(topStart = 50.dp, bottomStart = 50.dp))
+                        .background(Color(0xFF0F141C))
+                        .border(
+                            BorderStroke(
+                                1.5.dp,
+                                Brush.horizontalGradient(
+                                    listOf(Color(0xFF2D7FF9), Color(0xFF00FF66))
+                                )
+                            ),
+                            shape = RoundedCornerShape(topStart = 50.dp, bottomStart = 50.dp)
+                        )
+                        .animateContentSize(animationSpec = spring())
+                        .clickable {
+                            if (!isExpanded) {
+                                isExpanded = true
+                            } else {
+                                isConsoleOpen = true
+                                isExpanded = false
+                            }
+                        }
+                        .padding(
+                            start = 16.dp,
+                            end = if (isExpanded) 16.dp else 12.dp,
+                            top = 12.dp,
+                            bottom = 12.dp
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    // Pulsing bot icon
+                    Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(Color(0x1A2D7FF9))
+                        )
+                        Icon(
+                            imageVector = Icons.Default.SmartToy,
+                            contentDescription = "Prahari AI Bot Icon",
+                            tint = Color(0xFF2D7FF9),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    if (isExpanded) {
+                        Column(verticalArrangement = Arrangement.Center) {
+                            Text(
+                                text = "Prahari AI Bot",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                // Small green online indicator pulse dot
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF00FF66))
+                                )
+                                Text(
+                                    text = "Ask Assistant",
+                                    color = Color(0x99FFFFFF),
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
                     }
                 }
             }

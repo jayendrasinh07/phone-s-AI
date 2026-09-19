@@ -32,12 +32,13 @@ fun BedtimeScreen(
     val enabled by viewModel.bedtimeAlertEnabled.collectAsState()
     val bedtimeTime by viewModel.bedtimeTime.collectAsState()
     val bedtimePhrase by viewModel.bedtimePhrase.collectAsState()
+    val isCalmingActive by viewModel.isCalmingModeActive.collectAsState()
 
     var timeInput by remember { mutableStateOf(bedtimeTime) }
     var phraseInput by remember { mutableStateOf(bedtimePhrase) }
 
-    val baseBackground = Color(0xFF0B0F17)
-    val neonAccent = Color(0xFF2D7FF9)
+    val baseBackground = if (isCalmingActive) Color(0xFF05070A) else Color(0xFF0B0F17)
+    val neonAccent = if (isCalmingActive) Color(0xFFFFA000) else Color(0xFF2D7FF9)
     val textPrimary = Color.White
     val textSecondary = Color(0xFF8A93A3)
     val glassCardBg = Color(0x12FFFFFF)
@@ -129,6 +130,56 @@ fun BedtimeScreen(
                     Switch(
                         checked = enabled,
                         onCheckedChange = { viewModel.saveBedtimeToggle(it) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = neonAccent,
+                            uncheckedThumbColor = textSecondary,
+                            uncheckedTrackColor = Color(0x20FFFFFF)
+                        )
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Calming Night Theme Toggle Card
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(glassCardBg)
+                    .border(1.dp, glassCardBorder, RoundedCornerShape(20.dp))
+                    .padding(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Bedtime, contentDescription = null, tint = neonAccent)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Calming Night Theme",
+                                color = textPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp
+                            )
+                            Text(
+                                text = "Sets the UI to a sleep-friendly ultra-dark mode with soothing warm accents.",
+                                color = textSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+
+                    Switch(
+                        checked = isCalmingActive,
+                        onCheckedChange = { viewModel.saveCalmingModeActive(it) },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.White,
                             checkedTrackColor = neonAccent,

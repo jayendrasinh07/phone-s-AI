@@ -41,8 +41,9 @@ fun IntrudersScreen(
     val faceAuthLogs by viewModel.faceAuthLogs.collectAsState()
     var selectedTab by remember { mutableStateOf(0) }
 
-    val baseBackground = Color(0xFF0B0F17)
-    val neonAccent = Color(0xFF2D7FF9)
+    val isCalmingActive by viewModel.isCalmingModeActive.collectAsState()
+    val baseBackground = if (isCalmingActive) Color(0xFF05070A) else Color(0xFF0B0F17)
+    val neonAccent = if (isCalmingActive) Color(0xFFFFA000) else Color(0xFF2D7FF9)
     val warningColor = Color(0xFFFF3366)
     val textPrimary = Color.White
     val textSecondary = Color(0xFF8A93A3)

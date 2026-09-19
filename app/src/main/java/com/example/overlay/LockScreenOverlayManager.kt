@@ -50,6 +50,7 @@ class LockScreenOverlayManager(private val context: Context) : LifecycleOwner, S
     private val _storedEmbeddings = MutableStateFlow<List<FaceEmbeddingEntity>>(emptyList())
     private val _voiceMfaEnabled = MutableStateFlow(true)
     private val _voiceMfaPassphrase = MutableStateFlow("prahari shield unlock")
+    private val _isRobotEnabled = MutableStateFlow(true)
 
     private lateinit var repository: PrahariRepository
 
@@ -165,6 +166,7 @@ class LockScreenOverlayManager(private val context: Context) : LifecycleOwner, S
                 WindowManager.LayoutParams.TYPE_PHONE
             },
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                     WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED,
@@ -178,6 +180,7 @@ class LockScreenOverlayManager(private val context: Context) : LifecycleOwner, S
             _storedEmbeddings.value = repository.getEmbeddings("owner")
             _voiceMfaEnabled.value = repository.getSetting("voice_mfa_enabled", "true") == "true"
             _voiceMfaPassphrase.value = repository.getSetting("voice_mfa_passphrase", "prahari shield unlock")
+            _isRobotEnabled.value = repository.getSetting("is_robot_enabled", "true") == "true"
         }
 
         overlayView = ComposeView(context).apply {
@@ -188,54 +191,8 @@ class LockScreenOverlayManager(private val context: Context) : LifecycleOwner, S
                     notificationsFlow = _notifications,
                     batteryPercentFlow = _batteryPercent,
                     isChargingFlow = _isCharging,
-                    isOwnerMatchedFlow = _isOwnerMatched,
-                    isCameraScanningFlow = _isCameraScanning,
-                    storedEmbeddingsFlow = _storedEmbeddings,
-                    voiceMfaEnabledFlow = _voiceMfaEnabled,
-                    voiceMfaPassphraseFlow = _voiceMfaPassphrase,
+                    isRobotEnabledFlow = _isRobotEnabled,
                     onDismiss = { hideOverlay() },
-                    onScanOwner = { triggerFaceScanning() },
-                    onVerificationSuccess = { embedding, bitmap ->
-                        _isOwnerMatched.value = true
-                        _isCameraScanning.value = false
-
-                        scope.launch {
-                            repository.insertFaceAuthLog(
-                                com.example.data.db.FaceAuthLogEntity(
-                                    timestamp = System.currentTimeMillis(),
-                                    status = "Authorized",
-                                    details = "Owner face matched successfully.",
-                                    isOwnerMatched = true
-                                )
-                            )
-                        }
-                    },
-                    onVerificationFailure = { photoPath ->
-                        _isOwnerMatched.value = false
-                        _isCameraScanning.value = false
-
-                        // Capture/register the intruder log dynamically and trigger alarming!
-                        scope.launch {
-                            val timestamp = System.currentTimeMillis()
-                            val log = com.example.data.db.IntruderEntity(
-                                timestamp = timestamp,
-                                photoPath = photoPath
-                            )
-                            repository.insertIntruderLog(log)
-
-                            repository.insertFaceAuthLog(
-                                com.example.data.db.FaceAuthLogEntity(
-                                    timestamp = timestamp,
-                                    status = "Denied",
-                                    details = "Unrecognized face. Snapshot captured.",
-                                    isOwnerMatched = false
-                                )
-                            )
-
-                            val tts = com.example.voice.TtsManager.getInstance(context)
-                            tts.speak("Aap mere boss nahi ho, is phone ko aap open nahi kar sakte.")
-                        }
-                    },
                     isActivityMode = false
                 )
             }
@@ -244,9 +201,6 @@ class LockScreenOverlayManager(private val context: Context) : LifecycleOwner, S
         try {
             windowManager.addView(overlayView, params)
             Log.d("OverlayManager", "Overlay added to WindowManager.")
-
-            // Always trigger face scanning automatically on launch
-            triggerFaceScanning()
         } catch (e: Exception) {
             Log.e("OverlayManager", "Error drawing window overlay: ${e.message}", e)
         }
@@ -265,7 +219,7 @@ class LockScreenOverlayManager(private val context: Context) : LifecycleOwner, S
     }
 
     private fun triggerFaceScanning() {
-        _isCameraScanning.value = true
+        // Face scanning disabled
     }
 
     fun showOverlayManual() {

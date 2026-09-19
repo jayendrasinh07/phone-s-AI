@@ -1,0 +1,84 @@
+--- app/src/main/java/com/example/ui/screens/SettingsScreen.kt
++++ app/src/main/java/com/example/ui/screens/SettingsScreen.kt
+@@ -735,12 +735,32 @@
+                     }
+                 }
+                 
+-                groqKeys.forEach { key ->
+-                    val masked = if (key.length > 4) "••••${key.takeLast(4)}" else key
+-                    val context = LocalContext.current
+-                    val usage = remember(key) { com.example.service.LlmRouter.getUsageForKey(context, "GROQ", key) }
+-                    Text(text = "Key: $masked | Today: $usage", color = textSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+-                }
++                Spacer(modifier = Modifier.height(12.dp))
++                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++                    groqKeys.forEach { key ->
++                        val masked = if (key.length > 4) "••••${key.takeLast(4)}" else key
++                        val context = LocalContext.current
++                        val usage = remember(key) { com.example.service.LlmRouter.getUsageForKey(context, "GROQ", key) }
++                        
++                        Row(
++                            modifier = Modifier
++                                .fillMaxWidth()
++                                .clip(RoundedCornerShape(12.dp))
++                                .background(Color(0x10FFFFFF))
++                                .border(1.dp, Color(0x20FFFFFF), RoundedCornerShape(12.dp))
++                                .padding(12.dp),
++                            verticalAlignment = Alignment.CenterVertically
++                        ) {
++                            Icon(Icons.Default.Key, contentDescription = null, tint = neonAccent, modifier = Modifier.size(16.dp))
++                            Spacer(modifier = Modifier.width(12.dp))
++                            Column(modifier = Modifier.weight(1f)) {
++                                Text(text = masked, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
++                                Text(text = "Requests Today: $usage", color = textSecondary, fontSize = 11.sp)
++                            }
++                            IconButton(onClick = { viewModel.removeGroqKey(key) }, modifier = Modifier.size(32.dp)) {
++                                Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color(0xFFFF3366), modifier = Modifier.size(18.dp))
++                            }
++                        }
++                    }
++                }
+ 
+                 Spacer(modifier = Modifier.height(16.dp))
+ 
+@@ -780,12 +800,32 @@
+                     }
+                 }
+                 
+-                geminiKeys.forEach { key ->
+-                    val masked = if (key.length > 4) "••••${key.takeLast(4)}" else key
+-                    val context = LocalContext.current
+-                    val usage = remember(key) { com.example.service.LlmRouter.getUsageForKey(context, "GEMINI", key) }
+-                    Text(text = "Key: $masked | Today: $usage", color = textSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+-                }
++                Spacer(modifier = Modifier.height(12.dp))
++                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++                    geminiKeys.forEach { key ->
++                        val masked = if (key.length > 4) "••••${key.takeLast(4)}" else key
++                        val context = LocalContext.current
++                        val usage = remember(key) { com.example.service.LlmRouter.getUsageForKey(context, "GEMINI", key) }
++                        
++                        Row(
++                            modifier = Modifier
++                                .fillMaxWidth()
++                                .clip(RoundedCornerShape(12.dp))
++                                .background(Color(0x10FFFFFF))
++                                .border(1.dp, Color(0x20FFFFFF), RoundedCornerShape(12.dp))
++                                .padding(12.dp),
++                            verticalAlignment = Alignment.CenterVertically
++                        ) {
++                            Icon(Icons.Default.Key, contentDescription = null, tint = neonAccent, modifier = Modifier.size(16.dp))
++                            Spacer(modifier = Modifier.width(12.dp))
++                            Column(modifier = Modifier.weight(1f)) {
++                                Text(text = masked, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
++                                Text(text = "Requests Today: $usage", color = textSecondary, fontSize = 11.sp)
++                            }
++                            IconButton(onClick = { viewModel.removeGeminiKey(key) }, modifier = Modifier.size(32.dp)) {
++                                Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color(0xFFFF3366), modifier = Modifier.size(18.dp))
++                            }
++                        }
++                    }
++                }
+             }
+ 
+             Spacer(modifier = Modifier.height(20.dp))

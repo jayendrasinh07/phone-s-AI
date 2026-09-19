@@ -1,0 +1,36 @@
+--- app/src/main/java/com/example/service/PrahariGhostHand.kt
++++ app/src/main/java/com/example/service/PrahariGhostHand.kt
+@@ -19,10 +19,11 @@
+         message: String, 
+         isMasterGhostHandAllowed: Boolean,
+         allowFlashlight: Boolean,
+         allowVolume: Boolean,
+-        allowNetworkToggles: Boolean
++        allowNetworkToggles: Boolean,
++        contactNumber: String
+     ): String? {
+         if (!isMasterGhostHandAllowed) return null // Fallthrough to LLM if totally disabled
+         
+         // Normalize text to lowercase and remove extra spaces
+@@ -34,6 +35,21 @@
+                     toggleFlashlight(context, true)
+                     "Ghost Hand: Flashlight is ON. 🔦"
+                 }
++                text.contains("photo bhejo") || text.contains("take photo") -> {
++                    val keyguardManager = context.getSystemService(android.content.Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
++                    if (keyguardManager?.isKeyguardLocked == true) {
++                        return "🔒 Ghost Hand: Cannot execute Security Capture while phone is locked. Please unlock the device."
++                    }
++                    if (!android.provider.Settings.canDrawOverlays(context) || 
++                        androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
++                        return "❌ Ghost Hand: Overlay or Camera Permission missing."
++                    }
++
++                    val intent = android.content.Intent(context, RemoteCameraService::class.java).apply {
++                        putExtra("SENDER_PHONE", contactNumber)
++                    }
++                    context.startForegroundService(intent)
++                    
++                    "Ghost Hand: 📸 Initializing Authorized Security Capture..."
++                }
+                 text.contains("flash off") || text.contains("flashlight off") -> {

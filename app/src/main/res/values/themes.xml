@@ -4,8 +4,8 @@
     <style name="Theme.MyApplication" parent="android:Theme.DeviceDefault.NoActionBar" />
 
     <style name="Theme.LockScreenOverlay" parent="Theme.MyApplication">
-        <item name="android:windowBackground">#05080E</item>
-        <item name="android:windowIsTranslucent">false</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowIsFloating">false</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowFullscreen">true</item>

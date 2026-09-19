@@ -1,0 +1,15 @@
+--- app/src/main/java/com/example/service/GroqApiClient.kt
++++ app/src/main/java/com/example/service/GroqApiClient.kt
+@@ -19,7 +19,10 @@
+         userPrompt: String,
+         modelName: String = "llama-3.3-70b-versatile"
+     ): String = withContext(Dispatchers.IO) {
+-        val rawKey = BuildConfig.GROQ_API_KEY.trim('"', '\'')
++        val prefs = context.getSharedPreferences("prahari_prefs", Context.MODE_PRIVATE)
++        val savedKey = prefs.getString("groq_api_key", "") ?: ""
++        val buildConfigKey = BuildConfig.GROQ_API_KEY.trim('"', '\'')
++        val rawKey = if (savedKey.isNotBlank()) savedKey else buildConfigKey
++
+         if (rawKey.isBlank() || rawKey == "null" || rawKey == "MY_GROQ_API_KEY") {
+             throw Exception("Groq API Key is missing or invalid.")
+         }

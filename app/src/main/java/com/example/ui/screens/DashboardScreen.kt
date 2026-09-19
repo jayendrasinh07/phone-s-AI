@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,7 +45,18 @@ import android.os.Build
 import android.provider.Settings
 import android.net.Uri
 import android.content.Intent
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.core.app.NotificationManagerCompat
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DashboardScreen(
     viewModel: PrahariViewModel,
@@ -52,17 +64,23 @@ fun DashboardScreen(
     onNavigateToIntruders: () -> Unit,
     onNavigateToBedtime: () -> Unit,
     onNavigateToEnrollment: () -> Unit,
-    onNavigateToSettings: () -> Unit
+    onNavigateToSettings: () -> Unit,
+    onNavigateToTrustedContacts: () -> Unit,
+    onNavigateToNovaVault: () -> Unit
 ) {
     val context = LocalContext.current
+    
+    // Smart Permission Gateway for automated onboarding/permissions
+    SmartPermissionGateway(viewModel = viewModel)
+
     val isServiceActive by viewModel.isServiceActive.collectAsState()
-    val isGuardArmed by viewModel.isGuardArmed.collectAsState()
     val isRobotEnabled by viewModel.isRobotEnabled.collectAsState()
     val isFaceEnrolled by viewModel.isFaceEnrolled.collectAsState()
     val notifications by viewModel.allNotifications.collectAsState()
     val intruderLogs by viewModel.intruderLogs.collectAsState()
 
     var showOverlayPermissionDialog by remember { mutableStateOf(false) }
+    var showTelemetry by remember { mutableStateOf(false) }
 
     val permissionsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -85,8 +103,9 @@ fun DashboardScreen(
         }
     }
 
-    val baseBackground = Color(0xFF0B0F17)
-    val neonAccent = Color(0xFF2D7FF9) // Electric Blue
+    val isCalmingActive by viewModel.isCalmingModeActive.collectAsState()
+    val baseBackground = if (isCalmingActive) Color(0xFF05070A) else Color(0xFF0B0F17)
+    val neonAccent = if (isCalmingActive) Color(0xFFFFA000) else Color(0xFF2D7FF9) // Calming Amber vs Electric Blue
     val textPrimary = Color.White
     val textSecondary = Color(0xFF8A93A3)
     val glassCardBg = Color(0x12FFFFFF)
@@ -101,7 +120,7 @@ fun DashboardScreen(
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0x1F2D7FF9), Color.Transparent),
+                    colors = listOf(neonAccent.copy(alpha = 0.12f), Color.Transparent),
                     center = Offset(size.width * 0.8f, size.height * 0.15f),
                     radius = size.width * 0.7f
                 ),
@@ -133,22 +152,35 @@ fun DashboardScreen(
             }
         }
 
-        // Main Scroll Layout
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 20.dp),
-            contentPadding = PaddingValues(top = 24.dp, bottom = 48.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+        // Main Scroll Layout Container with Top Insets Spacer
+        Column(
+            modifier = Modifier.fillMaxSize()
         ) {
-            // Header Branding Section
-            item {
-                Row(
+            Spacer(modifier = Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp),
+                contentPadding = PaddingValues(top = 16.dp, bottom = 48.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                // Header Branding Section
+                item {
+                    Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(
+                        modifier = Modifier.combinedClickable(
+                            onClick = { },
+                            onLongClick = {
+                                Toast.makeText(context, "Accessing NOVA Subconscious Vault...", Toast.LENGTH_SHORT).show()
+                                onNavigateToNovaVault()
+                            }
+                        )
+                    ) {
                         Text(
                             text = "PRAHARI",
                             fontSize = 24.sp,
@@ -193,102 +225,27 @@ fun DashboardScreen(
                 SecurityStatusDashboardOverlay(viewModel = viewModel)
             }
 
+            // Live Telemetry Launcher
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Button(
+                        onClick = { context.startActivity(Intent(context, com.example.ui.screens.TelemetryActivity::class.java)) },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00FFCC))
+                    ) {
+                        Text("Launch Live Wire-Map 🚀", color = Color.Black, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
             // Core Guardian Shield Active Toggle Card
             item {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    // Card 1: Prahari Screen Lock Guard
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(glassCardBg)
-                            .border(1.dp, glassCardBorder, RoundedCornerShape(24.dp))
-                            .padding(20.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .background(if (isGuardArmed) Color(0x1F00FF66) else Color(0x15FFFFFF)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = if (isGuardArmed) Icons.Default.Shield else Icons.Default.ShieldMoon,
-                                        contentDescription = "Shield Active",
-                                        tint = if (isGuardArmed) Color(0xFF00FF66) else textSecondary,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(16.dp))
-                                Column {
-                                    Text(
-                                        text = if (isGuardArmed) "Prahari Lock Guard" else "Guard is Disarmed",
-                                        color = textPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 16.sp
-                                    )
-                                    Text(
-                                        text = if (isGuardArmed) "Monitoring lock screen & privacy" else "Tap right to engage main lock shield",
-                                        color = textSecondary,
-                                        fontSize = 11.sp,
-                                        lineHeight = 14.sp
-                                    )
-                                }
-                            }
-
-                            Switch(
-                                checked = isGuardArmed,
-                                onCheckedChange = { enable ->
-                                    if (enable) {
-                                        val hasCamera = ContextCompat.checkSelfPermission(
-                                            context,
-                                            Manifest.permission.CAMERA
-                                        ) == PackageManager.PERMISSION_GRANTED
-                                        
-                                        val hasNotification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                            ContextCompat.checkSelfPermission(
-                                                context,
-                                                Manifest.permission.POST_NOTIFICATIONS
-                                            ) == PackageManager.PERMISSION_GRANTED
-                                        } else {
-                                            true
-                                        }
-
-                                        if (hasCamera && hasNotification) {
-                                            viewModel.saveGuardArmed(true)
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) {
-                                                showOverlayPermissionDialog = true
-                                            }
-                                        } else {
-                                            val list = mutableListOf(Manifest.permission.CAMERA)
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotification) {
-                                                list.add(Manifest.permission.POST_NOTIFICATIONS)
-                                            }
-                                            permissionsLauncher.launch(list.toTypedArray())
-                                        }
-                                    } else {
-                                        viewModel.saveGuardArmed(false)
-                                    }
-                                },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = neonAccent,
-                                    uncheckedThumbColor = textSecondary,
-                                    uncheckedTrackColor = Color(0x20FFFFFF)
-                                )
-                            )
-                        }
-                    }
-
                     // Card 2: Floating Assistant Robot
                     Box(
                         modifier = Modifier
@@ -321,7 +278,7 @@ fun DashboardScreen(
                                 Spacer(modifier = Modifier.width(16.dp))
                                 Column {
                                     Text(
-                                        text = "AI Prahari Robot Assistant",
+                                        text = "Kavach Assistant",
                                         color = textPrimary,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 16.sp
@@ -424,6 +381,18 @@ fun DashboardScreen(
                         description = "Enroll owner biometric templates",
                         icon = Icons.Default.Face,
                         onClick = onNavigateToEnrollment,
+                        textPrimary = textPrimary,
+                        textSecondary = textSecondary,
+                        neonAccent = neonAccent
+                    )
+
+                    Divider(color = Color(0x10FFFFFF), modifier = Modifier.padding(vertical = 4.dp))
+
+                    ListItemRow(
+                        title = "Intelligent Responder",
+                        description = "Auto-replies & Whitelist setup",
+                        icon = Icons.Default.ContactPhone,
+                        onClick = onNavigateToTrustedContacts,
                         textPrimary = textPrimary,
                         textSecondary = textSecondary,
                         neonAccent = neonAccent
@@ -620,6 +589,7 @@ fun DashboardScreen(
                 }
             }
         }
+    }
 
         if (showOverlayPermissionDialog) {
             AlertDialog(
@@ -771,6 +741,177 @@ fun ListItemRow(
             contentDescription = null,
             tint = textSecondary,
             modifier = Modifier.size(16.dp)
+        )
+    }
+}
+
+@Composable
+fun SmartPermissionGateway(
+    viewModel: PrahariViewModel
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var checkTrigger by remember { mutableStateOf(0) }
+    var hasPromptedActivityRecognition by rememberSaveable { mutableStateOf(false) }
+
+    var showNotificationDialog by remember { mutableStateOf(false) }
+    var showBackgroundLocationDialog by remember { mutableStateOf(false) }
+
+    val activityRecognitionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            Toast.makeText(context, "Activity Recognition permission granted!", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(context, "Activity Recognition permission is required for auto-driving detection.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                checkTrigger++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(checkTrigger) {
+        // Step 1: Notification Access Gateway
+        val isNotificationEnabled = NotificationManagerCompat
+            .getEnabledListenerPackages(context)
+            .contains(context.packageName)
+
+        if (!isNotificationEnabled) {
+            showNotificationDialog = true
+            showBackgroundLocationDialog = false
+            return@LaunchedEffect
+        } else {
+            showNotificationDialog = false
+        }
+
+        // Step 2: Background Location Gateway
+        val hasBackgroundLocation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+
+        if (!hasBackgroundLocation) {
+            showBackgroundLocationDialog = true
+            return@LaunchedEffect
+        } else {
+            showBackgroundLocationDialog = false
+        }
+
+        // Step 3: Activity Recognition Gateway
+        val hasActivityRecognition = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+
+        if (!hasActivityRecognition && !hasPromptedActivityRecognition) {
+            hasPromptedActivityRecognition = true
+            activityRecognitionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+        }
+    }
+
+    val isCalmingActive by viewModel.isCalmingModeActive.collectAsState()
+    val neonAccent = if (isCalmingActive) Color(0xFFFFA000) else Color(0xFF2D7FF9)
+    val textSecondary = Color(0xFF8A93A3)
+
+    if (showNotificationDialog) {
+        AlertDialog(
+            onDismissRequest = { /* Force permission selection, no dismiss */ },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Notifications,
+                        contentDescription = "Notification Access",
+                        tint = neonAccent,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Notification Access Required",
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            text = {
+                Text(
+                    text = "Prahari requires Notification Access to read incoming WhatsApp messages and automatically send context-aware intelligent auto-replies while you are busy or driving.",
+                    color = textSecondary,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(intent)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = neonAccent),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Grant Access", fontWeight = FontWeight.Bold, color = Color.White)
+                }
+            },
+            containerColor = Color(0xFF131924)
+        )
+    } else if (showBackgroundLocationDialog) {
+        AlertDialog(
+            onDismissRequest = { /* Force permission selection, no dismiss */ },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.LocationOn,
+                        contentDescription = "Location Access",
+                        tint = neonAccent,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Background Location Required",
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            text = {
+                Text(
+                    text = "Prahari requires Background Location Access to fetch your precise coordinate status and reply with your real-time GPS location maps link when whitelisted contacts ask 'where are you' while you're driving.\n\nPlease select 'Allow all the time' in the app permissions settings screen.",
+                    color = textSecondary,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.parse("package:${context.packageName}")
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(intent)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = neonAccent),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Open Settings", fontWeight = FontWeight.Bold, color = Color.White)
+                }
+            },
+            containerColor = Color(0xFF131924)
         )
     }
 }

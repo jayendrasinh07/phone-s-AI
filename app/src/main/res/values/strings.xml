@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Prahari</string>
+    <string name="accessibility_service_desc">NOVA Subconscious Ghost Hand Service for automated app actions.</string>
 </resources>

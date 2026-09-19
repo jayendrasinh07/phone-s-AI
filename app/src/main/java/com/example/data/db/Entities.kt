@@ -46,3 +46,30 @@ data class FaceAuthLogEntity(
     val isOwnerMatched: Boolean
 )
 
+data class ContactPolicy(
+    val allowWhatsApp: Boolean = true,
+    val allowSms: Boolean = false,
+    val canSeeLocation: Boolean = false,
+    val canSeeDeviceStatus: Boolean = false,
+    val isVip: Boolean = false,
+    val customContext: String = ""
+)
+
+@Entity(tableName = "trusted_contacts")
+data class TrustedContactEntity(
+    @PrimaryKey val phoneNumber: String, // Clean/normalized phone number
+    val name: String,
+    val timestamp: Long = System.currentTimeMillis(),
+    val isVip: Boolean = false,
+    val canSeeLocation: Boolean = false,
+    val canSeeDeviceStatus: Boolean = false,
+    val customContext: String = "",
+    val allowWhatsApp: Boolean = true,
+    val allowSms: Boolean = false,
+    val allowRemoteCommands: Boolean = false,
+    val allowFlashlight: Boolean = false,
+    val allowVolume: Boolean = false,
+    val allowNetworkToggles: Boolean = false,
+    val isCameraConsentGranted: Boolean = false
+)
+

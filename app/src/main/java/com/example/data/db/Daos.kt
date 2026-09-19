@@ -65,6 +65,9 @@ interface SettingDao {
     @Query("SELECT * FROM settings WHERE `key` = :key")
     suspend fun getSetting(key: String): SettingEntity?
 
+    @Query("SELECT * FROM settings WHERE `key` = :key")
+    fun getSettingFlow(key: String): Flow<SettingEntity?>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(setting: SettingEntity)
 
@@ -84,6 +87,27 @@ interface FaceAuthLogDao {
     suspend fun deleteById(id: Long)
 
     @Query("DELETE FROM face_auth_logs")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface TrustedContactDao {
+    @Query("SELECT * FROM trusted_contacts ORDER BY timestamp DESC")
+    fun getAllContacts(): Flow<List<TrustedContactEntity>>
+
+    @Query("SELECT * FROM trusted_contacts")
+    suspend fun getContactsList(): List<TrustedContactEntity>
+
+    @Query("SELECT * FROM trusted_contacts WHERE phoneNumber = :phoneNumber LIMIT 1")
+    suspend fun getContactByNumber(phoneNumber: String): TrustedContactEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(contact: TrustedContactEntity)
+
+    @Query("DELETE FROM trusted_contacts WHERE phoneNumber = :phoneNumber")
+    suspend fun deleteByNumber(phoneNumber: String)
+
+    @Query("DELETE FROM trusted_contacts")
     suspend fun deleteAll()
 }
 

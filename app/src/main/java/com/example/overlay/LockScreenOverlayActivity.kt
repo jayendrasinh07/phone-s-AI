@@ -38,6 +38,7 @@ class LockScreenOverlayActivity : ComponentActivity() {
     private val _storedEmbeddings = MutableStateFlow<List<FaceEmbeddingEntity>>(emptyList())
     private val _voiceMfaEnabled = MutableStateFlow(true)
     private val _voiceMfaPassphrase = MutableStateFlow("prahari shield unlock")
+    private val _isRobotEnabled = MutableStateFlow(true)
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -71,6 +72,13 @@ class LockScreenOverlayActivity : ComponentActivity() {
             )
         }
 
+        // Apply layout-in-screen, layout-no-limits, and keep-screen-on flags for fullscreen immersive lock overlay
+        window.addFlags(
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        )
+
         // Initialize repository
         val db = AppDatabase.getDatabase(applicationContext)
         repository = PrahariRepository(db)
@@ -103,80 +111,10 @@ class LockScreenOverlayActivity : ComponentActivity() {
                 notificationsFlow = _notifications,
                 batteryPercentFlow = _batteryPercent,
                 isChargingFlow = _isCharging,
-                isOwnerMatchedFlow = _isOwnerMatched,
-                isCameraScanningFlow = _isCameraScanning,
-                storedEmbeddingsFlow = _storedEmbeddings,
-                voiceMfaEnabledFlow = _voiceMfaEnabled,
-                voiceMfaPassphraseFlow = _voiceMfaPassphrase,
+                isRobotEnabledFlow = _isRobotEnabled,
                 onDismiss = {
                     DebugLogManager.log(this, "LockScreenOverlayActivity: dismissed by user")
                     finish()
-                },
-                onScanOwner = { triggerFaceScanning() },
-                onVerificationSuccess = { embedding, bitmap ->
-                    DebugLogManager.log(this, "LockScreenOverlayActivity: Face scan success, unlocking shield")
-                    _isOwnerMatched.value = true
-                    _isCameraScanning.value = false
-
-                    activityScope.launch {
-                        repository.insertFaceAuthLog(
-                            com.example.data.db.FaceAuthLogEntity(
-                                timestamp = System.currentTimeMillis(),
-                                status = "Authorized",
-                                details = "Owner face matched successfully.",
-                                isOwnerMatched = true
-                            )
-                        )
-                    }
-                    
-                    // Request keyguard dismissal if possible, so user is smoothly transitioned
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-                        km?.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
-                            override fun onDismissSucceeded() {
-                                DebugLogManager.log(this@LockScreenOverlayActivity, "Keyguard dismissal succeeded")
-                                finish()
-                            }
-                            override fun onDismissCancelled() {
-                                DebugLogManager.log(this@LockScreenOverlayActivity, "Keyguard dismissal cancelled")
-                            }
-                            override fun onDismissError() {
-                                DebugLogManager.log(this@LockScreenOverlayActivity, "Keyguard dismissal error")
-                            }
-                        })
-                    } else {
-                        finish()
-                    }
-                },
-                onVerificationFailure = { photoPath ->
-                    DebugLogManager.log(this, "LockScreenOverlayActivity: Face scan failure, intruder recorded")
-                    _isOwnerMatched.value = false
-                    _isCameraScanning.value = false
-
-                    activityScope.launch {
-                        val timestamp = System.currentTimeMillis()
-                        val logEntity = com.example.data.db.IntruderEntity(
-                            timestamp = timestamp,
-                            photoPath = photoPath
-                        )
-                        repository.insertIntruderLog(logEntity)
-
-                        repository.insertFaceAuthLog(
-                            com.example.data.db.FaceAuthLogEntity(
-                                timestamp = timestamp,
-                                status = "Denied",
-                                details = "Unrecognized face. Snapshot captured.",
-                                isOwnerMatched = false
-                            )
-                        )
-
-                        try {
-                            val tts = TtsManager.getInstance(applicationContext)
-                            tts.speak("Aap mere boss nahi ho, is phone ko aap open nahi kar sakte.")
-                        } catch (e: Exception) {
-                            Log.e("LockScreenActivity", "TTS speak failed: ${e.message}")
-                        }
-                    }
                 },
                 isActivityMode = true
             )
@@ -209,14 +147,12 @@ class LockScreenOverlayActivity : ComponentActivity() {
             _storedEmbeddings.value = repository.getEmbeddings("owner")
             _voiceMfaEnabled.value = repository.getSetting("voice_mfa_enabled", "true") == "true"
             _voiceMfaPassphrase.value = repository.getSetting("voice_mfa_passphrase", "prahari shield unlock")
-            
-            // Always automatically trigger face scanning on launch for immediate seamless recognition
-            triggerFaceScanning()
+            _isRobotEnabled.value = repository.getSetting("is_robot_enabled", "true") == "true"
         }
     }
 
     private fun triggerFaceScanning() {
-        _isCameraScanning.value = true
+        // Face scanning disabled
     }
 
     override fun onDestroy() {

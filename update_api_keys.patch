@@ -1,0 +1,49 @@
+--- app/src/main/java/com/example/ui/PrahariViewModel.kt
++++ app/src/main/java/com/example/ui/PrahariViewModel.kt
+@@ -40,6 +40,9 @@
+     val intruderLogs: StateFlow<List<IntruderEntity>>
+     val faceAuthLogs: StateFlow<List<FaceAuthLogEntity>>
+     val allTrustedContacts: StateFlow<List<TrustedContactEntity>>
+     val aiEngineStatus: StateFlow<String> = com.example.service.LlmRouter.activeEngineStatus
++    
++    private val _groqApiKey = MutableStateFlow("")
++    val groqApiKey: StateFlow<String> = _groqApiKey.asStateFlow()
++    
++    private val _geminiApiKey = MutableStateFlow("")
++    val geminiApiKey: StateFlow<String> = _geminiApiKey.asStateFlow()
+ 
+     private val _isUserDriving = MutableStateFlow(false)
+     val isUserDriving: StateFlow<Boolean> = _isUserDriving.asStateFlow()
+@@ -62,6 +65,8 @@
+         val prefs = context.getSharedPreferences("prahari_prefs", Context.MODE_PRIVATE)
+         _isServiceActive.value = prefs.getBoolean("service_active", false)
+         _isRobotEnabled.value = prefs.getBoolean("robot_enabled", false)
+         _intruderGuardEnabled.value = prefs.getBoolean("intruder_enabled", false)
+         _voiceMfaEnabled.value = prefs.getBoolean("voice_mfa_enabled", false)
+         _voiceMfaPassphrase.value = prefs.getString("voice_mfa_passphrase", "prahari shield unlock") ?: "prahari shield unlock"
+         _confidenceThreshold.value = prefs.getFloat("confidence_threshold", 0.85f)
+         _isCalmingModeActive.value = prefs.getBoolean("calming_mode_active", false)
+         _robotThemeColor.value = prefs.getString("robot_theme_color", "#2D7FF9") ?: "#2D7FF9"
+         _robotVoicePitch.value = prefs.getFloat("robot_voice_pitch", 1.0f)
+         _robotVoiceSpeed.value = prefs.getFloat("robot_voice_speed", 1.0f)
++        _groqApiKey.value = prefs.getString("groq_api_key", "") ?: ""
++        _geminiApiKey.value = prefs.getString("gemini_api_key", "") ?: ""
+ 
+@@ -107,6 +114,16 @@
+             putString("voice_mfa_passphrase", passphrase)
+             apply()
+         }
+         _voiceMfaPassphrase.value = passphrase
+     }
++
++    fun saveGroqApiKey(key: String) {
++        context.getSharedPreferences("prahari_prefs", Context.MODE_PRIVATE).edit().putString("groq_api_key", key).apply()
++        _groqApiKey.value = key
++    }
++
++    fun saveGeminiApiKey(key: String) {
++        context.getSharedPreferences("prahari_prefs", Context.MODE_PRIVATE).edit().putString("gemini_api_key", key).apply()
++        _geminiApiKey.value = key
++    }
+ 
+     fun saveRobotThemeColor(hexColor: String) {

@@ -35,8 +35,9 @@ fun NotificationsScreen(
     val notifications by viewModel.allNotifications.collectAsState()
     var selectedTab by remember { mutableStateOf(0) } // 0 = All, 1 = Private, 2 = Important
 
-    val baseBackground = Color(0xFF0B0F17)
-    val neonAccent = Color(0xFF2D7FF9)
+    val isCalmingActive by viewModel.isCalmingModeActive.collectAsState()
+    val baseBackground = if (isCalmingActive) Color(0xFF05070A) else Color(0xFF0B0F17)
+    val neonAccent = if (isCalmingActive) Color(0xFFFFA000) else Color(0xFF2D7FF9)
     val textPrimary = Color.White
     val textSecondary = Color(0xFF8A93A3)
     val glassCardBg = Color(0x12FFFFFF)

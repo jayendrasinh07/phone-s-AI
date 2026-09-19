@@ -1,0 +1,139 @@
+--- app/src/main/java/com/example/ui/screens/SettingsScreen.kt
++++ app/src/main/java/com/example/ui/screens/SettingsScreen.kt
+@@ -659,10 +659,10 @@
+             Spacer(modifier = Modifier.height(20.dp))
+ 
+             // AI API Keys Configuration Card
+-            val groqApiKey by viewModel.groqApiKey.collectAsState()
+-            val geminiApiKey by viewModel.geminiApiKey.collectAsState()
+-            var localGroqKey by remember(groqApiKey) { mutableStateOf(groqApiKey) }
+-            var localGeminiKey by remember(geminiApiKey) { mutableStateOf(geminiApiKey) }
++            val groqKeys by viewModel.groqKeys.collectAsState()
++            val geminiKeys by viewModel.geminiKeys.collectAsState()
++            var localGroqKey by remember { mutableStateOf("") }
++            var localGeminiKey by remember { mutableStateOf("") }
+ 
+             Column(
+                 modifier = Modifier
+@@ -706,25 +706,42 @@
+                     fontSize = 12.sp,
+                     modifier = Modifier.padding(bottom = 6.dp)
+                 )
+-                OutlinedTextField(
+-                    value = localGroqKey,
+-                    onValueChange = {
+-                        localGroqKey = it
+-                        viewModel.saveGroqApiKey(it)
+-                    },
+-                    placeholder = { Text("gsk_...", color = textSecondary.copy(alpha = 0.5f)) },
+-                    colors = OutlinedTextFieldDefaults.colors(
+-                        focusedTextColor = Color.White,
+-                        unfocusedTextColor = Color.White,
+-                        focusedBorderColor = neonAccent,
+-                        unfocusedBorderColor = Color(0x20FFFFFF),
+-                        focusedContainerColor = Color(0x05FFFFFF),
+-                        unfocusedContainerColor = Color.Transparent
+-                    ),
+-                    singleLine = true,
+-                    shape = RoundedCornerShape(10.dp),
+-                    modifier = Modifier.fillMaxWidth()
+-                )
++                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
++                    OutlinedTextField(
++                        value = localGroqKey,
++                        onValueChange = { localGroqKey = it },
++                        placeholder = { Text("gsk_...", color = textSecondary.copy(alpha = 0.5f)) },
++                        colors = OutlinedTextFieldDefaults.colors(
++                            focusedTextColor = Color.White,
++                            unfocusedTextColor = Color.White,
++                            focusedBorderColor = neonAccent,
++                            unfocusedBorderColor = Color(0x20FFFFFF),
++                            focusedContainerColor = Color(0x05FFFFFF),
++                            unfocusedContainerColor = Color.Transparent
++                        ),
++                        singleLine = true,
++                        shape = RoundedCornerShape(10.dp),
++                        modifier = Modifier.weight(1f)
++                    )
++                    Spacer(modifier = Modifier.width(8.dp))
++                    IconButton(
++                        onClick = {
++                            viewModel.addGroqKey(localGroqKey)
++                            localGroqKey = ""
++                        },
++                        modifier = Modifier.background(neonAccent, CircleShape)
++                    ) {
++                        Icon(Icons.Default.Add, contentDescription = "Add Groq Key", tint = Color.Black)
++                    }
++                }
++                
++                groqKeys.forEach { key ->
++                    val masked = if (key.length > 4) "••••${key.takeLast(4)}" else key
++                    val context = LocalContext.current
++                    val usage = remember(key) { com.example.service.LlmRouter.getUsageForKey(context, "GROQ", key) }
++                    Text(text = "Key: $masked | Today: $usage", color = textSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
++                }
+ 
+                 Spacer(modifier = Modifier.height(16.dp))
+ 
+@@ -735,25 +752,42 @@
+                     fontSize = 12.sp,
+                     modifier = Modifier.padding(bottom = 6.dp)
+                 )
+-                OutlinedTextField(
+-                    value = localGeminiKey,
+-                    onValueChange = {
+-                        localGeminiKey = it
+-                        viewModel.saveGeminiApiKey(it)
+-                    },
+-                    placeholder = { Text("AIza...", color = textSecondary.copy(alpha = 0.5f)) },
+-                    colors = OutlinedTextFieldDefaults.colors(
+-                        focusedTextColor = Color.White,
+-                        unfocusedTextColor = Color.White,
+-                        focusedBorderColor = neonAccent,
+-                        unfocusedBorderColor = Color(0x20FFFFFF),
+-                        focusedContainerColor = Color(0x05FFFFFF),
+-                        unfocusedContainerColor = Color.Transparent
+-                    ),
+-                    singleLine = true,
+-                    shape = RoundedCornerShape(10.dp),
+-                    modifier = Modifier.fillMaxWidth()
+-                )
++                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
++                    OutlinedTextField(
++                        value = localGeminiKey,
++                        onValueChange = { localGeminiKey = it },
++                        placeholder = { Text("AIza...", color = textSecondary.copy(alpha = 0.5f)) },
++                        colors = OutlinedTextFieldDefaults.colors(
++                            focusedTextColor = Color.White,
++                            unfocusedTextColor = Color.White,
++                            focusedBorderColor = neonAccent,
++                            unfocusedBorderColor = Color(0x20FFFFFF),
++                            focusedContainerColor = Color(0x05FFFFFF),
++                            unfocusedContainerColor = Color.Transparent
++                        ),
++                        singleLine = true,
++                        shape = RoundedCornerShape(10.dp),
++                        modifier = Modifier.weight(1f)
++                    )
++                    Spacer(modifier = Modifier.width(8.dp))
++                    IconButton(
++                        onClick = {
++                            viewModel.addGeminiKey(localGeminiKey)
++                            localGeminiKey = ""
++                        },
++                        modifier = Modifier.background(neonAccent, CircleShape)
++                    ) {
++                        Icon(Icons.Default.Add, contentDescription = "Add Gemini Key", tint = Color.Black)
++                    }
++                }
++                
++                geminiKeys.forEach { key ->
++                    val masked = if (key.length > 4) "••••${key.takeLast(4)}" else key
++                    val context = LocalContext.current
++                    val usage = remember(key) { com.example.service.LlmRouter.getUsageForKey(context, "GEMINI", key) }
++                    Text(text = "Key: $masked | Today: $usage", color = textSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
++                }
+             }
+ 
+             Spacer(modifier = Modifier.height(20.dp))

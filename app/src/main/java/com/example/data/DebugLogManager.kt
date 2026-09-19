@@ -25,6 +25,7 @@ object DebugLogManager {
             
             val newLines = lines + logMessage
             file.writeText(newLines.joinToString("\n"))
+            PrahariLogStream.emit(logMessage)
         } catch (e: Exception) {
             Log.e("DebugLogManager", "Failed to write log: ${e.message}")
         }

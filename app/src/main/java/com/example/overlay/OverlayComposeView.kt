@@ -5,6 +5,8 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -32,7 +34,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.db.NotificationEntity
 import com.example.data.db.FaceEmbeddingEntity
-import com.example.face.CameraFaceVerificationComponent
+import com.example.ui.components.PrahariRobotView
+import com.example.ui.components.RobotState
+import com.example.ui.components.RobotType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import java.text.SimpleDateFormat
@@ -44,44 +48,37 @@ fun LockScreenOverlayContent(
     notificationsFlow: StateFlow<List<NotificationEntity>>,
     batteryPercentFlow: StateFlow<Int>,
     isChargingFlow: StateFlow<Boolean>,
-    isOwnerMatchedFlow: StateFlow<Boolean>,
-    isCameraScanningFlow: StateFlow<Boolean>,
-    storedEmbeddingsFlow: StateFlow<List<FaceEmbeddingEntity>>,
-    voiceMfaEnabledFlow: StateFlow<Boolean>,
-    voiceMfaPassphraseFlow: StateFlow<String>,
+    isOwnerMatchedFlow: StateFlow<Boolean> = kotlinx.coroutines.flow.MutableStateFlow(true),
+    isCameraScanningFlow: StateFlow<Boolean> = kotlinx.coroutines.flow.MutableStateFlow(false),
+    storedEmbeddingsFlow: StateFlow<List<FaceEmbeddingEntity>> = kotlinx.coroutines.flow.MutableStateFlow(emptyList()),
+    voiceMfaEnabledFlow: StateFlow<Boolean> = kotlinx.coroutines.flow.MutableStateFlow(false),
+    voiceMfaPassphraseFlow: StateFlow<String> = kotlinx.coroutines.flow.MutableStateFlow(""),
+    isRobotEnabledFlow: StateFlow<Boolean> = com.example.service.GuardianForegroundService.isRobotEnabled,
     onDismiss: () -> Unit,
-    onScanOwner: () -> Unit,
-    onVerificationSuccess: (FloatArray, android.graphics.Bitmap) -> Unit,
-    onVerificationFailure: (String) -> Unit,
+    onScanOwner: () -> Unit = {},
+    onVerificationSuccess: (FloatArray, android.graphics.Bitmap) -> Unit = { _, _ -> },
+    onVerificationFailure: (String) -> Unit = {},
     isActivityMode: Boolean = false
 ) {
+    val isRobotEnabled by isRobotEnabledFlow.collectAsState()
     val notifications by notificationsFlow.collectAsState()
     val batteryPercent by batteryPercentFlow.collectAsState()
     val isCharging by isChargingFlow.collectAsState()
-    val isOwnerMatched by isOwnerMatchedFlow.collectAsState()
-    val isCameraScanning by isCameraScanningFlow.collectAsState()
-    val storedEmbeddings by storedEmbeddingsFlow.collectAsState()
-    val isVoiceMfaEnabled by voiceMfaEnabledFlow.collectAsState()
-    val voiceMfaPassphrase by voiceMfaPassphraseFlow.collectAsState()
 
-    var currentTime by remember { mutableStateFlowOf(System.currentTimeMillis()) }
+    var currentTime by remember { mutableStateOf("") }
+    var currentDate by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
+        val sdfTime = SimpleDateFormat("HH:mm", Locale.getDefault())
+        val sdfDate = SimpleDateFormat("EEEE, d MMMM", Locale.getDefault())
         while (true) {
-            currentTime = System.currentTimeMillis()
+            val now = Date()
+            currentTime = sdfTime.format(now)
+            currentDate = sdfDate.format(now)
             delay(1000)
         }
     }
 
-    val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-    val amPmFormat = remember { SimpleDateFormat("a", Locale.getDefault()) }
-    val dateFormat = remember { SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()) }
-
-    val formattedTime = timeFormat.format(Date(currentTime))
-    val formattedAmPm = amPmFormat.format(Date(currentTime))
-    val formattedDate = dateFormat.format(Date(currentTime))
-
-    // Intro Animation states for smooth mask/wallpaper initialization cross-fade
     var isInitialized by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         isInitialized = true
@@ -92,432 +89,225 @@ fun LockScreenOverlayContent(
         label = "OverlayIntro"
     )
 
-    // Theme Colors
-    val baseBackground = Color(0xFF0B0F17)
-    val neonAccent = Color(0xFF2D7FF9) // Electric Blue
-    val textPrimary = Color.White
-    val textSecondary = Color(0xFF8A93A3)
-    val glassCardBg = Color(0x15FFFFFF)
-    val glassCardBorder = Color(0x20FFFFFF)
-
-    val context = LocalContext.current
-    val wallpaperBitmap = remember {
-        try {
-            val wallpaperManager = android.app.WallpaperManager.getInstance(context)
-            val drawable = wallpaperManager.drawable
-            if (drawable != null) {
-                val width = drawable.intrinsicWidth.coerceAtLeast(1)
-                val height = drawable.intrinsicHeight.coerceAtLeast(1)
-                val bmp = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
-                val canvas = android.graphics.Canvas(bmp)
-                drawable.setBounds(0, 0, width, height)
-                drawable.draw(canvas)
-                bmp.asImageBitmap()
-            } else {
-                null
-            }
-        } catch (e: Exception) {
-            null
-        }
-    }
-
+    // Beautiful slate-to-black gradient background that handles back button and screen touches elegantly
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(baseBackground) // Secure solid fallback
-    ) {
-        // Wallpaper Background layer
-        if (wallpaperBitmap != null) {
-            androidx.compose.foundation.Image(
-                bitmap = wallpaperBitmap,
-                contentDescription = "Wallpaper Background",
-                modifier = Modifier
-                    .fillMaxSize()
-                    .blur(25.dp)
-                    .graphicsLayer(alpha = introAlpha),
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop
-            )
-            // Premium Cyber slate tint overlay - darker tint for crisp text legibility
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xCD05080E)) // Solid opaque-feeling premium slate dimming
-                    .graphicsLayer(alpha = introAlpha)
-            )
-        } else {
-            // Opaque futuristic slate gradient so nothing under the lock screen can leak
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xFF05080E),
-                                Color(0xFF0E1320),
-                                Color(0xFF05080E)
-                            )
-                        )
-                    )
-                    .graphicsLayer(alpha = introAlpha)
-            )
-        }
-
-        // --- VISUAL DEBUG STATUS BAR OVERLAY ---
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(28.dp)
-                .background(
-                    Brush.horizontalGradient(
-                        colors = if (isActivityMode) {
-                            listOf(Color(0xFF00FF66), Color(0xFF00B2FE)) // Neon Green to Electric Blue for Activity mode
-                        } else {
-                            listOf(Color(0xFFFF9100), Color(0xFFFF3D00)) // Warning Amber to Red for WindowManager overlay mode
-                        }
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF0F172A), // Deep Slate
+                        Color(0xFF030712)  // Cyber Black
                     )
                 )
-                .align(Alignment.TopCenter)
-                .graphicsLayer(alpha = introAlpha),
-            contentAlignment = Alignment.Center
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            )
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
             ) {
-                Text(
-                    text = "🛡️ PRAHARI DRAWING CONTEXT OK",
-                    color = Color.Black,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 9.sp,
-                    fontFamily = FontFamily.Monospace
-                )
-                Text(
-                    text = "MODE: ${if (isActivityMode) "SECURE_ACTIVITY" else "WINDOW_MANAGER"} | RENDERING: TRUE",
-                    color = Color.Black,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 9.sp,
-                    fontFamily = FontFamily.Monospace
-                )
+                onDismiss()
             }
-        }
-        // Futuristic Glowing Canvas Details
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer(alpha = introAlpha)
-        ) {
-            // Draw custom radial ambient glow blobs
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0x1F2D7FF9), Color.Transparent),
-                    center = Offset(size.width * 0.2f, size.height * 0.15f),
-                    radius = size.width * 0.6f
-                ),
-                center = Offset(size.width * 0.2f, size.height * 0.15f),
-                radius = size.width * 0.6f
-            )
-
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0x10FF007F), Color.Transparent), // Magenta secondary glow
-                    center = Offset(size.width * 0.8f, size.height * 0.7f),
-                    radius = size.width * 0.5f
-                ),
-                center = Offset(size.width * 0.8f, size.height * 0.7f),
-                radius = size.width * 0.5f
-            )
-
-            // Draw a high-tech dot-grid overlay pattern
-            val gridSpacing = 24.dp.toPx()
-            val dotSize = 1.5.dp.toPx()
-            for (x in 0..size.width.toInt() step gridSpacing.toInt()) {
-                for (y in 0..size.height.toInt() step gridSpacing.toInt()) {
-                    drawCircle(
-                        color = Color(0x0AFFFFFF),
-                        radius = dotSize,
-                        center = Offset(x.toFloat(), y.toFloat())
-                    )
-                }
-            }
-        }
-
-        // Main Screen Scaffold layout
+            .systemBarsPadding(),
+        contentAlignment = Alignment.Center
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 24.dp)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .graphicsLayer(alpha = introAlpha),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(horizontal = 24.dp, vertical = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // Upper Header (Battery indicator & Close Overlay shortcut)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            // Top Section: Digital Clock, Calendar Date & Battery Indicators
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(top = 16.dp)
             ) {
-                // Battery Indicator
+                Text(
+                    text = currentTime,
+                    color = Color.White,
+                    fontSize = 64.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-1).sp
+                )
+                
+                Spacer(modifier = Modifier.height(4.dp))
+                
+                Text(
+                    text = currentDate,
+                    color = Color.White.copy(alpha = 0.7f),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                
+                Spacer(modifier = Modifier.height(8.dp))
+                
+                // Battery status chip
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(glassCardBg)
-                        .border(1.dp, glassCardBorder, RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color(0x1AFFFFFF))
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Icon(
                         imageVector = if (isCharging) Icons.Default.BatteryChargingFull else Icons.Default.BatteryStd,
-                        contentDescription = "Battery Status",
-                        tint = if (isCharging) Color(0xFF00FF66) else neonAccent,
+                        contentDescription = "Battery info",
+                        tint = if (isCharging) Color(0xFF00FF66) else Color.White,
                         modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "$batteryPercent%",
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            color = textPrimary,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    )
-                }
-
-                // Unlock/Dismiss Keyguard Button
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(glassCardBg)
-                        .border(1.dp, glassCardBorder, CircleShape)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Dismiss Shield Overlay",
-                        tint = textPrimary
+                        text = "$batteryPercent%${if (isCharging) " • Charging" else ""}",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(48.dp))
-
-            // Oversized Modern Digital Clock
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        text = formattedTime,
-                        fontSize = 72.sp,
-                        fontWeight = FontWeight.Light,
-                        color = textPrimary,
-                        fontFamily = FontFamily.Monospace,
-                        letterSpacing = (-2).sp
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = formattedAmPm,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = neonAccent,
-                        modifier = Modifier.padding(bottom = 12.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = formattedDate,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        color = textSecondary,
-                        fontWeight = FontWeight.Normal
-                    )
-                )
-            }
-
-            Spacer(modifier = Modifier.height(48.dp))
-
-            // Central Face Guardian Status Area
-            Box(
+            // Middle Section: Kavach Shield Sentinel Robot and Secure Notification list
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(glassCardBg)
-                    .border(1.dp, glassCardBorder, RoundedCornerShape(24.dp))
-                    .padding(20.dp)
+                    .weight(1f)
+                    .padding(vertical = 20.dp)
             ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    val statusIcon = when {
-                        isCameraScanning -> Icons.Default.CenterFocusWeak
-                        isOwnerMatched -> Icons.Default.LockOpen
-                        else -> Icons.Default.Lock
-                    }
-                    val statusColor = when {
-                        isCameraScanning -> Color(0xFFFF9900)
-                        isOwnerMatched -> Color(0xFF00FF66)
-                        else -> neonAccent
-                    }
-                    val statusTitle = when {
-                        isCameraScanning -> "Scanning Face..."
-                        isOwnerMatched -> "Shield Unlocked (Owner Confirmed)"
-                        else -> "Notification Shield Active"
-                    }
-                    val statusSub = when {
-                        isCameraScanning -> "Front FacePrivacyGuard camera processing..."
-                        isOwnerMatched -> "Tap any message to view or use shortcut."
-                        else -> "Confirming owner face is required to reveal contents."
-                    }
-
+                Spacer(modifier = Modifier.weight(0.2f))
+                
+                if (isRobotEnabled) {
                     Box(
                         modifier = Modifier
-                            .size(56.dp)
+                            .size(130.dp)
                             .clip(CircleShape)
-                            .background(statusColor.copy(alpha = 0.15f))
-                            .border(1.dp, statusColor, CircleShape),
+                            .background(Color(0x10FFFFFF))
+                            .border(1.5.dp, Color(0xFFFF9900).copy(alpha = 0.4f), CircleShape)
+                            .graphicsLayer(alpha = introAlpha),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = statusIcon,
-                            contentDescription = "Guardian Status",
-                            tint = statusColor,
-                            modifier = Modifier.size(28.dp)
+                        PrahariRobotView(
+                            state = RobotState.HAPPY,
+                            sizeDp = 100,
+                            type = RobotType.KAVACH_SENTINEL
                         )
                     }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
+                    
+                    Spacer(modifier = Modifier.height(14.dp))
+                    
                     Text(
-                        text = statusTitle,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            color = textPrimary,
-                            fontWeight = FontWeight.Bold
-                        )
+                        text = "KAVACH SECURITY ACTIVE",
+                        color = Color(0xFFFF9900),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 1.5.sp
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    
                     Text(
-                        text = statusSub,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            color = textSecondary,
-                            textAlign = TextAlign.Center
-                        )
+                        text = "Tap screen or swipe up to unlock",
+                        color = Color.White.copy(alpha = 0.5f),
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(top = 4.dp)
                     )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Crossfade(
-                        targetState = isCameraScanning,
-                        animationSpec = tween(durationMillis = 600, easing = EaseInOutQuad),
-                        label = "CameraActivationCrossfade"
-                    ) { scanning ->
-                        if (!isOwnerMatched && !scanning) {
-                            Button(
-                                onClick = onScanOwner,
-                                colors = ButtonDefaults.buttonColors(containerColor = neonAccent),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Default.Face, contentDescription = "Scan")
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Scan Face to Authorize")
-                            }
-                        } else if (scanning) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Spacer(modifier = Modifier.height(12.dp))
-                                CameraFaceVerificationComponent(
-                                    isEnrollmentMode = false,
-                                    storedEmbeddings = storedEmbeddings,
-                                    confidenceThreshold = 0.75f,
-                                    isVoiceMfaEnabled = isVoiceMfaEnabled,
-                                    requiredVoicePassphrase = voiceMfaPassphrase,
-                                    onSuccess = { embedding, bitmap ->
-                                        onVerificationSuccess(embedding, bitmap)
-                                    },
-                                    onFailure = { photoPath ->
-                                        onVerificationFailure(photoPath)
-                                    },
-                                    onCancel = {
-                                        // Cancel scanning (handled by resetting state)
-                                    }
-                                )
-                            }
+                }
+                
+                Spacer(modifier = Modifier.weight(0.3f))
+                
+                // Private notification preview list
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "SECURED NOTIFICATIONS",
+                        color = Color.White.copy(alpha = 0.4f),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    )
+                    
+                    Text(
+                        text = "BLURRED FOR PRIVACY",
+                        color = Color(0xFFFF4D4D),
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 1.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color(0x25FF4D4D))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+                
+                if (notifications.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0x0AFFFFFF))
+                            .border(1.dp, Color(0x10FFFFFF), RoundedCornerShape(16.dp))
+                            .padding(16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "No private notifications • Guarded",
+                            color = Color.White.copy(alpha = 0.4f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 150.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(notifications.take(2)) { notification ->
+                            NotificationOverlayCard(
+                                notification = notification,
+                                isOwnerMatched = false, // Always keep private notifications safely blurred on the secure lock screen
+                                neonAccent = Color(0xFF2D7FF9),
+                                textPrimary = Color.White,
+                                textSecondary = Color.White.copy(alpha = 0.7f),
+                                glassCardBg = Color(0x15FFFFFF),
+                                glassCardBorder = Color(0x1AFFFFFF)
+                            )
                         }
                     }
                 }
+                Spacer(modifier = Modifier.weight(0.2f))
             }
 
-            Spacer(modifier = Modifier.height(32.dp))
-
-            // Notifications Area Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            // Bottom Section: Slide/Click button to dismiss and reveal native pattern/pin keypad
+            Button(
+                onClick = { onDismiss() },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF2D7FF9),
+                    contentColor = Color.White
+                ),
+                shape = RoundedCornerShape(50.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
             ) {
-                Text(
-                    text = "Notification Shield Logs",
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        color = textSecondary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                )
-                Text(
-                    text = "${notifications.size} unread",
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        color = neonAccent,
-                        fontFamily = FontFamily.Monospace
-                    )
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Real-time List of Notifications
-            if (notifications.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            imageVector = Icons.Default.NotificationsNone,
-                            contentDescription = "No notifications",
-                            tint = textSecondary.copy(alpha = 0.5f),
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "No unread alerts",
-                            color = textSecondary,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(notifications.take(8)) { notification ->
-                        NotificationOverlayCard(
-                            notification = notification,
-                            isOwnerMatched = isOwnerMatched,
-                            neonAccent = neonAccent,
-                            textPrimary = textPrimary,
-                            textSecondary = textSecondary,
-                            glassCardBg = glassCardBg,
-                            glassCardBorder = glassCardBorder
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Default.LockOpen,
+                        contentDescription = "Unlock",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "DISMISS SHIELD TO UNLOCK",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        letterSpacing = 0.5.sp
+                    )
                 }
             }
         }

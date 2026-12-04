@@ -13,7 +13,11 @@ internal object PrahariReplySafety {
         RegexOption.IGNORE_CASE
     )
     private val location = Regex(
-        """\b(?:live\s+location|exact\s+location|location|where\s+(?:are|r)\s+(?:you|u)|ka(?:ha|han|haa)n?\s+ho|kidhar\s+ho)\b|कहाँ हो|कहां हो|लोकेशन|ક્યાં છો""",
+        """(?:^(?:(?:live|exact|current)\s+)?location[?.! ]*$)|\b(?:where\s+(?:are|r)\s+(?:you|u)|ka(?:ha|han|haa)n?\s+ho|kidhar\s+ho)\b|कहाँ हो|कहां हो|अपनी लोकेशन|लोकेशन भेजो|ક્યાં છો|તમારું લોકેશન""",
+        RegexOption.IGNORE_CASE
+    )
+    private val directLocationRequest = Regex(
+        """^(?:(?:please|pls)\s+)?(?:(?:can|could)\s+you\s+)?(?:share|send|text)\s+(?:me\s+)?(?:your\s+)?(?:(?:live|exact|current)\s+)?location(?:\s+(?:please|pls|bhejo|do))?[?.! ]*$|^(?:(?:live|exact|current)\s+)?location\s+(?:bhejo|send karo|share karo|do)[?.! ]*$""",
         RegexOption.IGNORE_CASE
     )
 
@@ -48,7 +52,8 @@ internal object PrahariReplySafety {
             pan.containsMatchIn(value) || sensitive.containsMatchIn(value)
     }
 
-    fun asksForLocation(message: String) = location.containsMatchIn(message)
+    fun asksForLocation(message: String) =
+        location.containsMatchIn(message.trim()) || directLocationRequest.matches(message.trim())
     fun shouldReadLocation(explicitConsent: Boolean, message: String) =
         explicitConsent && asksForLocation(message)
 

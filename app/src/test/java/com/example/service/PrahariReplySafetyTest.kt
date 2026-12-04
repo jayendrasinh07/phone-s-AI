@@ -35,6 +35,9 @@ class PrahariReplySafetyTest {
         assertFalse(PrahariReplySafety.shouldReadLocation(false, "Where are you?"))
         assertFalse(PrahariReplySafety.shouldReadLocation(true, "How is the weather?"))
         assertFalse(PrahariReplySafety.shouldReadLocation(true, "Where can I book?"))
+        assertFalse(PrahariReplySafety.shouldReadLocation(true, "Can you send the location of my hotel?"))
+        assertFalse(PrahariReplySafety.shouldReadLocation(true, "What is the location of the nearest café?"))
+        assertTrue(PrahariReplySafety.shouldReadLocation(true, "Send your live location please"))
         assertTrue(PrahariReplySafety.shouldReadLocation(true, "Kahan ho?"))
         assertTrue(PrahariReplySafety.shouldReadLocation(true, "लोकेशन भेजो"))
     }

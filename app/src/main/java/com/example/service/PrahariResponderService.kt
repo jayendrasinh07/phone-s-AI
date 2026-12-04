@@ -73,62 +73,6 @@ object PrahariResponderService {
     }
 
     /**
-     * Step 3: The Assembly Pipeline (Coroutines on Dispatchers.IO)
-     */
-    suspend fun executeContextAwareAutoReply(
-        context: Context,
-        sender: String,
-        message: String,
-        repository: PrahariRepository
-    ): String = withContext(Dispatchers.IO) {
-        // 1. Fetch Single Location Ping
-        val fusedLocationClient = LocationServices.getFusedLocationProviderClient(context)
-        val location = fetchSingleLocationPing(fusedLocationClient)
-
-        // 2. Calculate speed in km/h to determine physical activity state
-        val speedKmh = if (location != null && location.hasSpeed()) {
-            (location.speed * 3.6f).roundToInt()
-        } else {
-            0
-        }
-
-        val activityState = when {
-            speedKmh > 20 -> "DRIVING ($speedKmh km/h)"
-            speedKmh in 3..20 -> "WALKING/CYCLING ($speedKmh km/h)"
-            else -> "STILL (0-2 km/h)"
-        }
-
-        // 3. Android Geocoder Reverse-Geocoding for Street / Area Name
-        val streetAreaName = if (location != null) {
-            getStreetAreaFromLocation(context, location.latitude, location.longitude)
-        } else {
-            "Unknown Area (GPS Unavailable)"
-        }
-
-        val locationUrl = if (location != null) {
-            "https://maps.google.com/?q=${location.latitude},${location.longitude}"
-        } else {
-            "Location unavailable"
-        }
-
-        // 4. Construct Context Payload
-        val spatialContext = "Location: $streetAreaName | Activity: $activityState | Map: $locationUrl"
-        DebugLogManager.log(context, "[SPATIAL-TELEMETRY] $spatialContext")
-
-        // 5. Query AI Engine with merged spatial context
-        val aiReply = PrahariAIEngine.generateResponse(
-            context = context,
-            senderName = sender,
-            incomingMessage = message,
-            physicalStatus = activityState,
-            locationUrl = locationUrl,
-            channel = "WhatsApp"
-        )
-
-        aiReply
-    }
-
-    /**
      * Helper: Reverse Geocode coordinates to a human-readable street/area name using Android Geocoder
      */
     @Suppress("DEPRECATION")
@@ -280,8 +224,9 @@ object PrahariResponderService {
         fusedLocationClient: FusedLocationProviderClient,
         senderName: String = "VIP Contact",
         contactInstructions: String = "No special instructions provided.",
-        isLiveLocationAllowed: Boolean = true
+        isLiveLocationAllowed: Boolean = false
     ): String = withContext(Dispatchers.IO) {
+        if (!isLiveLocationAllowed) return@withContext "Abhi mujhe live location share karne ki permission nahi hai."
         val location = getAbsoluteLocation(context, fusedLocationClient)
 
         // --- FALLBACK PROMPT UPDATE ---

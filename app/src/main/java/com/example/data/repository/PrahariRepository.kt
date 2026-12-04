@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import android.content.Context
+import com.example.service.PrahariReplySafety
 import com.example.data.DebugLogManager
 import com.example.data.db.*
 import kotlinx.coroutines.Dispatchers
@@ -108,49 +109,14 @@ class PrahariRepository(private val database: AppDatabase) {
         trustedContactDao.deleteAll()
     }
 
-    suspend fun isNumberWhitelisted(phoneNumber: String): Boolean = withContext(Dispatchers.IO) {
-        val normNumber = normalizePhoneNumber(phoneNumber)
-        if (normNumber.isEmpty()) return@withContext false
-        val contacts = trustedContactDao.getContactsList()
-        contacts.any { 
-            val normDbNumber = normalizePhoneNumber(it.phoneNumber)
-            normDbNumber == normNumber || 
-            (normNumber.length >= 10 && normDbNumber.endsWith(normNumber.takeLast(10))) || 
-            (normDbNumber.length >= 10 && normNumber.endsWith(normDbNumber.takeLast(10)))
-        }
-    }
+    suspend fun isNumberWhitelisted(phoneNumber: String): Boolean = getMatchingContact(phoneNumber) != null
 
-    suspend fun isSenderWhitelisted(sender: String): Boolean = withContext(Dispatchers.IO) {
-        if (sender.isBlank()) return@withContext false
-        val contacts = trustedContactDao.getContactsList()
-        val cleanSender = sender.trim().lowercase()
-        val normSenderNumber = normalizePhoneNumber(sender)
-        contacts.any { contact ->
-            val contactName = contact.name.trim().lowercase()
-            val normContactNumber = normalizePhoneNumber(contact.phoneNumber)
-            contactName == cleanSender ||
-            (normSenderNumber.isNotEmpty() && normContactNumber.isNotEmpty() && (
-                normContactNumber == normSenderNumber ||
-                (normSenderNumber.length >= 10 && normContactNumber.endsWith(normSenderNumber.takeLast(10))) ||
-                (normContactNumber.length >= 10 && normSenderNumber.endsWith(normContactNumber.takeLast(10)))
-            ))
-        }
-    }
+    suspend fun isSenderWhitelisted(sender: String): Boolean = getMatchingContact(sender) != null
 
     suspend fun getMatchingContact(sender: String): TrustedContactEntity? = withContext(Dispatchers.IO) {
-        if (sender.isBlank()) return@withContext null
-        val contacts = trustedContactDao.getContactsList()
-        val cleanSender = sender.trim().lowercase()
-        val normSenderNumber = normalizePhoneNumber(sender)
-        contacts.find { contact ->
-            val contactName = contact.name.trim().lowercase()
-            val normContactNumber = normalizePhoneNumber(contact.phoneNumber)
-            contactName == cleanSender ||
-            (normSenderNumber.isNotEmpty() && normContactNumber.isNotEmpty() && (
-                normContactNumber == normSenderNumber ||
-                (normSenderNumber.length >= 10 && normContactNumber.endsWith(normSenderNumber.takeLast(10))) ||
-                (normContactNumber.length >= 10 && normSenderNumber.endsWith(normContactNumber.takeLast(10)))
-            ))
+        val identity = PrahariReplySafety.canonicalPhone(sender) ?: return@withContext null
+        trustedContactDao.getContactsList().singleOrNull {
+            PrahariReplySafety.canonicalPhone(it.phoneNumber) == identity
         }
     }
 

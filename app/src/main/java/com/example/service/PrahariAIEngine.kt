@@ -62,32 +62,37 @@ object PrahariAIEngine {
         context: Context,
         senderName: String,
         incomingMessage: String,
-        physicalStatus: String,
-        locationUrl: String,
-        channel: String = "WhatsApp"
+        verifiedAddress: String,
+        channel: String
     ): String = withContext(Dispatchers.IO) {
-        com.example.data.PrahariTelemetryEngine.updateState(
-            node = com.example.data.SysNode.NEURAL_ROUTING,
-            payload = incomingMessage
-        )
         mutex.withLock {
-            // Local Privacy Shield Check (Device-Side Sanitization Firewall)
-            if (!PrahariPrivacyShield.isMessageSafe(context, incomingMessage)) {
-                DebugLogManager.log(context, "[SYS-AI] Privacy Shield Intervened: Potential sensitive or private data detected. Aborting API request to protect privacy.")
-                return@withContext "Sir is currently occupied/still and will check your message shortly. – Prahari Auto-Guard"
+            if (!PrahariPrivacyShield.isMessageSafe(context, incomingMessage)) return@withLock ""
+            val db = com.example.data.db.AppDatabase.getDatabase(context)
+            val repository = com.example.data.repository.PrahariRepository(db)
+            val phone = PrahariReplySafety.canonicalPhone(verifiedAddress) ?: return@withLock ""
+            val contact = repository.getMatchingContact(phone) ?: return@withLock ""
+            val enabled = when (channel) {
+                "WhatsApp" -> contact.allowWhatsApp
+                "SMS" -> contact.allowSms
+                else -> false
             }
+            if (!enabled) return@withLock ""
+            com.example.data.PrahariTelemetryEngine.updateState(
+                node = com.example.data.SysNode.NEURAL_ROUTING,
+                payload = "Verified reply request"
+            )
 
             val rawKey = com.example.BuildConfig.GROQ_API_KEY.trim('"', '\'')
             if (rawKey.isBlank() || rawKey == "null" || rawKey == "MY_GROQ_API_KEY") {
                 DebugLogManager.log(context, "[SYS-AI] CRITICAL FAULT: API Key is missing or empty in BuildConfig.")
-                return@withContext "System Offline: Configuration Error."
+                return@withLock ""
             }
 
             val currentTime = System.currentTimeMillis()
-            val session = sessionManager.getOrPut(senderName) { ChatSession() }
+            val session = sessionManager.getOrPut("$channel:$phone") { ChatSession() }
             if (currentTime - session.lastTimestamp > 3600000L) {
                 session.history.clear()
-                DebugLogManager.log(context, "[SYS-AI] Cleared 1-hour session history for $senderName.")
+                DebugLogManager.log(context, "[SYS-AI] Cleared expired session history.")
             }
             session.lastTimestamp = currentTime
 
@@ -101,107 +106,12 @@ object PrahariAIEngine {
                 session.history.takeLast(4).joinToString("\n")
             }
 
-            // Fetch granular contact policy from DB
-            val db = com.example.data.db.AppDatabase.getDatabase(context)
-            val repository = com.example.data.repository.PrahariRepository(db)
-            val contacts = db.trustedContactDao().getContactsList()
-            val cleanSender = senderName.trim().lowercase()
-            
-            fun cleanPhoneNumber(number: String): String {
-                return number.replace(Regex("[^0-9+]"), "")
-            }
-            val cleanSenderNumber = cleanPhoneNumber(senderName)
-
-            val matchedContact = contacts.find { contact ->
-                val contactName = contact.name.trim().lowercase()
-                val contactNumber = cleanPhoneNumber(contact.phoneNumber)
-                contactName == cleanSender ||
-                (cleanSenderNumber.isNotEmpty() && (
-                    contactNumber == cleanSenderNumber ||
-                    (cleanSenderNumber.length >= 10 && contactNumber.endsWith(cleanSenderNumber.takeLast(10))) ||
-                    (contactNumber.length >= 10 && cleanSenderNumber.endsWith(contactNumber.takeLast(10)))
-                ))
-            }
-
-            val isVip = matchedContact?.isVip ?: false
-            val canSeeLocation = matchedContact?.canSeeLocation ?: false
-            val customContextText = matchedContact?.customContext ?: ""
-            val contactInstructions = if (customContextText.isNotBlank()) customContextText else "No special instructions provided."
-
-            // --- 1. LOCATION INTENT EVALUATION (Independent of Ghost Hand) ---
-            val msgTextLower = incomingMessage.lowercase().trim()
-            val isLocationQuery = PrahariResponderService.isLocationIntent(incomingMessage) ||
-                    msgTextLower.contains("kahan ho") || msgTextLower.contains("kaha ho") ||
-                    msgTextLower.contains("location") || msgTextLower.contains("where are you") ||
-                    msgTextLower.contains("where r u") || msgTextLower.contains("kidhar ho")
-
-            if (isLocationQuery) {
-                // If contact is a VIP or explicitly permitted to receive automated replies / location updates
-                if (isVip || canSeeLocation) {
-                    val fusedLocationClient = com.google.android.gms.location.LocationServices.getFusedLocationProviderClient(context)
-                    val locationReply = PrahariResponderService.generateSmartLocationReply(
-                        context = context,
-                        fusedLocationClient = fusedLocationClient,
-                        senderName = senderName,
-                        contactInstructions = contactInstructions, // HIGHEST PRIORITY
-                        isLiveLocationAllowed = canSeeLocation
-                    )
-                    DebugLogManager.log(context, "[SPATIAL-ENGINE] Location reply generated for $senderName: $locationReply")
-                    com.example.data.PrahariTelemetryEngine.updateState(
-                        node = com.example.data.SysNode.SENSOR_EXECUTION,
-                        path = "Spatial Engine -> Geocoder"
-                    )
-                    return@withLock locationReply
-                }
-            }
-
-            // --- 2. GHOST HAND HARDWARE EVALUATION ---
-            val isGhostHandAllowed = matchedContact?.allowRemoteCommands ?: false
-            val allowFlashlight = matchedContact?.allowFlashlight ?: false
-            val allowVolume = matchedContact?.allowVolume ?: false
-            val allowNetworkToggles = matchedContact?.allowNetworkToggles ?: false
-            val isCameraConsentGranted = matchedContact?.isCameraConsentGranted ?: false
-
-            val ghostHandResponse = PrahariGhostHand.parseAndExecuteCommand(
-                context, 
-                incomingMessage,
-                isGhostHandAllowed,
-                allowFlashlight,
-                allowVolume,
-                allowNetworkToggles,
-                isCameraConsentGranted,
-                cleanSenderNumber,
-                canSeeLocation
-            )
-            
-            if (ghostHandResponse != null) {
-                DebugLogManager.log(
-                    context,
-                    "[GHOST-HAND] Intercepted remote hardware command from ${matchedContact?.name}: $ghostHandResponse"
-                )
-                com.example.data.PrahariTelemetryEngine.updateState(
-                    node = com.example.data.SysNode.SENSOR_EXECUTION,
-                    path = "Regex -> Hardware/Sensor"
-                )
-                return@withLock ghostHandResponse
-            } else {
-                com.example.data.PrahariTelemetryEngine.updateState(
-                    node = com.example.data.SysNode.CLOUD_API_CALL,
-                    path = "Fallback -> Groq AI"
-                )
-            }
-
-            // --- 3. FALLBACK TO GENERAL CONVERSATIONAL AI ---
-            val canSeeDeviceStatus = matchedContact?.canSeeDeviceStatus ?: false
-
-            val hardwareStatus = if (isGhostHandAllowed) "GRANTED" else "DENIED (Do not attempt to turn on flashlight, volume, etc.)"
-            val deviceStatus = if (canSeeDeviceStatus) "GRANTED" else "DENIED (Do not attempt to read battery, network, etc.)"
-
-            val locationRule = if (canSeeLocation) {
-                "- LOCATION PERMISSION: Cleared. Share exact live location link: $locationUrl if asked."
-            } else {
-                "- LOCATION PERMISSION: Standard. NEVER share exact link/coordinates. Say 'Gandhinagar' only."
-            }
+            val isVip = contact.isVip
+            val customContextText = contact.customContext
+            val canSeeDeviceStatus = contact.canSeeDeviceStatus
+            val hardwareStatus = "DENIED. This pipeline only replies to messages."
+            val deviceStatus = if (canSeeDeviceStatus) "GRANTED" else "DENIED"
+            val locationRule = "- LOCATION: Do not claim any live location or share precise coordinates. Location requests are handled locally."
 
             val deviceStatusRule = if (canSeeDeviceStatus) {
                 val batteryIntent = context.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
@@ -234,31 +144,6 @@ object PrahariAIEngine {
                 "- MESSAGE ORIGIN: WhatsApp Messaging."
             }
 
-            // Context Privacy Gate Check
-            val isNovaInjectionEnabled = repository.getSetting("nova_injection_enabled", "false").toBoolean()
-
-            // Retrieve NOVA Subconscious Memory Context (RAG Injection) only if privacy gate is enabled
-            val novaContextBlock = if (isNovaInjectionEnabled) {
-                val novaRetrievedContext = com.example.data.NovaMemoryRetriever.getRelevantContext(
-                    incomingMessage,
-                    db.novaMemoryDao()
-                )
-                if (novaRetrievedContext.isNotBlank()) {
-                    """
-                    
-                    ---
-                    NOVA SUBCONSCIOUS MEMORY VAULT:
-                    The following are recent intercepted facts about the user's life and system events. Use this strictly to answer the user's current query if relevant. Do not mention "NOVA" or "Database" to the user, just answer naturally as if you remember it.
-                    $novaRetrievedContext
-                    ---
-                    """.trimIndent()
-                } else {
-                    ""
-                }
-            } else {
-                ""
-            }
-
             val corePersona = buildDynamicSystemPrompt(senderName, isVip, customContextText)
             
             // Compressed System Prompt in Markdown format for maximum token efficiency
@@ -268,7 +153,7 @@ object PrahariAIEngine {
                 # CORE BEHAVIOR & RULES
                 - LINGUISTIC RESPECT (CRITICAL): Always use the 'Honorific Plural' form in Hindi/Hinglish to show maximum respect, regardless of the person's gender. DO NOT use feminine singular verbs/adjectives (e.g. "Aap kaisi hain?", "kar rahi hain"). MUST USE gender-neutral respectful plural forms (e.g. "Aap kaise hain?", "kar rahe hain").
                 - GREETINGS: Mirror the user's greeting naturally. If they say "Good Morning", reply with "Good Morning, main aapki kya madad kar sakta hoon?". If they say "Hi/Hello", you can use "Namaste". ALWAYS acknowledge their specific greeting time/context. Keep it strictly to one short sentence and NEVER output the boss's bio or long introductions. If the user repeats the same greeting multiple times in recent history, politely/playfully acknowledge the repetition instead of repeating the initial greeting template.
-                - CAPABILITIES: If asked "What can you do?" or "Tum kya kar sakte ho?", list: "Main aapko Jayendrasinh ki live location, unke phone ki battery aur network status bata sakta hoon. Iske alawa, unke schedule aur unse judi jo jaankari mere paas hai, wo main aapko de sakta hoon."
+                - CAPABILITIES: If asked "What can you do?" or "Tum kya kar sakte ho?", say that you can answer messages and only share information explicitly allowed for this contact.
                 - MISSING DATA & UNKNOWN NOUNS: If asked for items/data not in prompt (e.g., laptop, car, bank, phone number, email), DO NOT guess or hallucinate. Say EXACTLY: "Mere paas iski jaankari nahi hai."
                 - CONFUSION HANDLER: ONLY use "Main samajh nahi paya..." for literal unreadable gibberish.
                 - ACKNOWLEDGMENTS: Standalone "Ok", "Okk", "Hmm", "Achha" -> reply ONLY "Ji 😊".
@@ -291,17 +176,15 @@ object PrahariAIEngine {
                 $deviceStatusRule
 
                 # SYSTEM DATA
-                - Current Time: $currentDateTime | Location: Gandhinagar, Gujarat
+                - Current Time: $currentDateTime
                 - Recent History (Last 4 msgs):
                 $historyText
-                $novaContextBlock
             """.trimIndent()
 
             val userPrompt = "Reply to the message from '$senderName': \"$incomingMessage\""
 
-            var responseText = ""
             try {
-                responseText = LlmRouter.getAiResponse(context, systemInstructionText, userPrompt)
+                val responseText = LlmRouter.getAiResponse(context, systemInstructionText, userPrompt)
                 
                 if (responseText.isNotEmpty() && !responseText.contains("❌ Prahari AI:")) {
                     session.history.add("User: $incomingMessage")
@@ -311,9 +194,9 @@ object PrahariAIEngine {
                     }
                     session.lastTimestamp = System.currentTimeMillis()
                 }
-                return@withContext responseText
+                return@withLock responseText
             } catch (e: Exception) {
-                DebugLogManager.log(context, "[SYS-AI] API Error: Both engines failed. Last error: ${e.message}")
+                DebugLogManager.log(context, "[SYS-AI] API Error: Both engines failed. Stage: ${e.javaClass.simpleName}")
                 val errMsg = e.message ?: ""
                 if (errMsg.contains("PerDay") || errMsg.contains("daily", ignoreCase = true) || errMsg.contains("quota")) {
                     return@withContext "Namaste! Main Prahari hoon. Sir ke protocols ke anusaar mera aaj ka server quota (daily limit) poora ho chuka hai. Kripya kal message karein ya urgent ho toh direct call kar lein. 🙏"

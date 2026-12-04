@@ -170,6 +170,10 @@ object PrahariGhostHand {
     }
 
     fun handleLocationCommand(context: Context, canSeeLocation: Boolean = false, onResponseReady: (String) -> Unit) {
+        if (!canSeeLocation) {
+            onResponseReady("Abhi mujhe live location share karne ki permission nahi hai.")
+            return
+        }
         val finePermission = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
         val coarsePermission = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
 

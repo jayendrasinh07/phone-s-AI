@@ -8,11 +8,11 @@ import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import androidx.core.app.NotificationCompat
 import com.example.data.db.AppDatabase
 import com.example.data.db.NotificationEntity
 import com.example.data.repository.PrahariRepository
 import com.example.data.DebugLogManager
-import com.example.data.NovaIngestionEngine
 import com.example.data.PrahariStateStream
 import com.example.data.MessageNodeState
 import com.google.android.gms.location.LocationServices
@@ -21,17 +21,21 @@ import com.google.android.gms.tasks.CancellationTokenSource
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 class PrahariNotificationListenerService : NotificationListenerService() {
     private val exceptionHandler = CoroutineExceptionHandler { _, exception ->
-        DebugLogManager.log(this, "[SYS-AI] COROUTINE PROCESS CRASH BLOCKED: ${exception.message}")
+        DebugLogManager.log(this, "[SYS-AI] Notification processing failed: ${exception.javaClass.simpleName}")
     }
-    private val serviceScope = CoroutineScope(Dispatchers.IO + exceptionHandler)
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)
     private val repository: PrahariRepository by lazy {
         val db = AppDatabase.getDatabase(this)
         PrahariRepository(db)
@@ -44,6 +48,7 @@ class PrahariNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onDestroy() {
+        serviceScope.cancel()
         super.onDestroy()
         DebugLogManager.log(this, "NotificationListenerService onDestroy")
     }
@@ -59,257 +64,113 @@ class PrahariNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        val sbnNotification = sbn.notification ?: return
-        val extras = sbnNotification.extras ?: return
+        val notification = sbn.notification ?: return
+        val extras = notification.extras ?: return
+        val source = sbn.packageName
+        if (source == packageName || sbn.user != android.os.Process.myUserHandle()) return
 
-        val packageName = sbn.packageName ?: ""
-        // Skip our own app's notification to avoid recursive loops
-        if (packageName == this.packageName) {
-            return
-        }
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        val senderLabel = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString() ?: title
+        if (title.isBlank() && text.isBlank()) return
 
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
-        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: ""
-        val sender = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString() ?: title
-        val timestamp = sbn.postTime
-
-        if (title.isEmpty() && text.isEmpty()) return
+        // Treat app-supplied notification metadata as untrusted. Do not persist, log, ingest or reply
+        // if any content available to this pipeline appears sensitive.
+        val style = runCatching {
+            NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification)
+        }.getOrNull()
+        val latest = style?.messages?.lastOrNull()
+        val pendingBody = latest?.text?.toString().orEmpty()
+        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
+        val lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES).orEmpty()
+        if (!PrahariReplySafety.safeToProcess(title, text, senderLabel, pendingBody, bigText,
+                *lines.map { it.toString() }.toTypedArray())) return
 
         serviceScope.launch {
-            // WhatsApp is private by default as requested.
-            val isPrivate = packageName.contains("whatsapp") || 
-                            packageName.contains("w4b") ||
-                            repository.getSetting("all_notifications_private", "false") == "true"
-
-            // Get dynamic keyword lists for importance
-            val importantKeywords = repository.getSetting(
-                "important_keywords", 
-                "otp,alert,security,urgent,critical,bank,payment,boss"
+            val channel = when (source) {
+                "com.whatsapp", "com.whatsapp.w4b" -> "WhatsApp"
+                "com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.mms" -> "SMS"
+                else -> null
+            }
+            val isPrivate = channel == "WhatsApp" ||
+                repository.getSetting("all_notifications_private", "false") == "true"
+            val important = repository.getSetting("important_keywords", "otp,alert,security,urgent,critical,bank,payment,boss")
+            val saved = NotificationEntity(
+                packageName = source, title = title, text = text, timestamp = sbn.postTime,
+                isPrivate = isPrivate, isImportant = checkImportance(title, text, important), sender = senderLabel
             )
-            val isImportant = checkImportance(title, text, importantKeywords)
+            repository.insertNotification(saved)
+            _activeNotificationsFlow.update { (listOf(saved) + it).take(50) }
 
-            val notificationEntity = NotificationEntity(
-                packageName = packageName,
-                title = title,
-                text = text,
-                timestamp = timestamp,
-                isPrivate = isPrivate,
-                isImportant = isImportant,
-                sender = sender
-            )
+            // Only accept a fresh, direct message with sender evidence supplied by the known app.
+            // A display name, JID/opaque key, missing person, or group is not sufficient.
+            if (channel == null || notification.flags and Notification.FLAG_GROUP_SUMMARY != 0 ||
+                style == null || style.isGroupConversation || latest == null || pendingBody.isBlank()) return@launch
+            val address = PrahariReplySafety.phoneFromPersonUri(latest.person?.uri) ?: return@launch
+            if (style.messages.any { message ->
+                    message.person?.let { PrahariReplySafety.phoneFromPersonUri(it.uri) != address } == true
+                }) return@launch
+            val now = System.currentTimeMillis()
+            if (!PrahariReplySafety.isFresh(latest.timestamp, now) ||
+                repository.isAutomatedSystemMessage(pendingBody)) return@launch
+            val contact = repository.getMatchingContact(address) ?: return@launch
+            if (channel == "SMS" && !contact.allowSms || channel == "WhatsApp" && !contact.allowWhatsApp) return@launch
 
-            repository.insertNotification(notificationEntity)
-            DebugLogManager.log(this@PrahariNotificationListenerService, "Intercepted notification from $packageName (Private: $isPrivate, Important: $isImportant)")
-            Log.d("NotificationListener", "Logged notification from $packageName: Private=$isPrivate, Important=$isImportant")
+            val replyAction = if (channel == "WhatsApp") findWhatsAppReplyAction(sbn) ?: return@launch else null
+            // Claim before AI, location, alarms or delivery. Never resubmit on a notification update.
+            val fingerprint = PrahariReplySafety.eventKey(source, address, latest.timestamp, pendingBody)
+            if (!claimReply(fingerprint, now)) return@launch
 
-            val isWhatsApp = packageName.contains("com.whatsapp") || packageName.contains("com.whatsapp.w4b")
-            val isSmsApp = packageName == "com.google.android.apps.messaging" ||
-                           packageName == "com.samsung.android.messaging" ||
-                           packageName == "com.android.mms" ||
-                           packageName.contains("messaging") ||
-                           packageName.contains("mms") ||
-                           packageName.contains("sms")
-
-            // ------------------- Hybrid Omni-Channel Routing -------------------
-            PrahariStateStream.updateState(MessageNodeState.NODE_1_INGESTION)
-            if (isWhatsApp) {
-                val whatsappSender = if (title.isNotBlank()) title else sender
-                DebugLogManager.log(this@PrahariNotificationListenerService, "[SYS-AI] WhatsApp Interceptor: Intercepted message from $whatsappSender. Verifying whitelist & privacy status...")
-                
-                com.example.data.PrahariTelemetryEngine.updateOmniState(
-                    node = com.example.data.MicroNode.INBOUND_PORT,
-                    inbound = "Intercepted: $packageName\nSender: $whatsappSender\nChannel: WhatsApp"
-                )
-                
-                val contact = repository.getMatchingContact(whatsappSender) ?: repository.getMatchingContact(sender)
-                val whitelisted = contact != null || repository.isSenderWhitelisted(whatsappSender) || repository.isSenderWhitelisted(sender)
-                val allowWhatsApp = contact?.allowWhatsApp ?: whitelisted
-
-                com.example.data.PrahariTelemetryEngine.updateOmniState(
-                    node = com.example.data.MicroNode.SECURITY_FIREWALL,
-                    auth = "Whitelisted: $whitelisted\nAllow WhatsApp: $allowWhatsApp\nStatus: VERIFIED"
-                )
-
-                if (whitelisted && allowWhatsApp) {
-                    DebugLogManager.log(this@PrahariNotificationListenerService, "[SYS-TRACE] 1. Notification received from: ${sbn.packageName}")
-                    val remoteInput = sbn.notification.actions?.flatMap { it.remoteInputs?.toList() ?: emptyList() }?.firstOrNull()
-                    DebugLogManager.log(this@PrahariNotificationListenerService, "[SYS-TRACE] 2. Extracted text length: ${text.length}, RemoteInput found: ${remoteInput != null}")
-                    if (remoteInput == null) {
-                        DebugLogManager.log(this@PrahariNotificationListenerService, "[SYS-AI] Ignored summary/group notification (No RemoteInput).")
-                        return@launch
-                    }
-                    DebugLogManager.log(this@PrahariNotificationListenerService, "[SYS-AI] Whitelisted contact with WhatsApp enabled detected. Triggering Generative AI Brain.")
-                    
-                    if (repository.isAutomatedSystemMessage(text)) {
-                        val senderDisplayName = contact?.name ?: whatsappSender
-                        DebugLogManager.log(
-                            this@PrahariNotificationListenerService,
-                            "[SYS-TRACE] Automated telecom message detected from $senderDisplayName. Dropping silently to save tokens."
-                        )
-                        return@launch
-                    }
-
-                    // Neural Link: Fire-and-forget background memory ingestion
-                    CoroutineScope(Dispatchers.IO).launch {
-                        NovaIngestionEngine.processAndStoreMemory(this@PrahariNotificationListenerService, text, packageName)
-                    }
-
-                    val physicalStatus = repository.getSetting("current_active_status", "Active 🛡️")
-                    val locationUrl = fetchLiveLocationUrl()
-                    
-                    DebugLogManager.log(this@PrahariNotificationListenerService, "[SYS-AI] Context Merged - Status: $physicalStatus, Location: $locationUrl. Querying AI Engine...")
-
-                    PrahariStateStream.updateState(MessageNodeState.NODE_2_ROUTING)
-                    com.example.data.PrahariTelemetryEngine.updateOmniState(
-                        node = com.example.data.MicroNode.NEURAL_ROUTER,
-                        router = "Routing to Cloud AI Engine\nContext: Location & Status attached."
-                    )
-                    
-                    val aiResponse = PrahariAIEngine.generateResponse(
-                        context = this@PrahariNotificationListenerService,
-                        senderName = contact?.name ?: whatsappSender,
-                        incomingMessage = text,
-                        physicalStatus = physicalStatus,
-                        locationUrl = locationUrl,
-                        channel = "WhatsApp"
-                    )
-                    
-                    DebugLogManager.log(this@PrahariNotificationListenerService, "[SYS-AI] AI response ready: \"$aiResponse\"")
-                    
-                    com.example.data.PrahariTelemetryEngine.updateOmniState(
-                        node = com.example.data.MicroNode.CLOUD_INFERENCE,
-                        cloud = "Generated AI Response:\n\"$aiResponse\""
-                    )
-                    
-                    com.example.data.PrahariTelemetryEngine.updateOmniState(
-                        node = com.example.data.MicroNode.PAYLOAD_COMPILER,
-                        compiler = "Compiling RemoteInput Payload for $packageName"
-                    )
-                    
-                    PrahariStateStream.updateState(MessageNodeState.NODE_3_DELIVERY)
-                    val success = sendWhatsAppReply(sbn, aiResponse)
-                    
-                    if (success) {
-                        DebugLogManager.log(this@PrahariNotificationListenerService, "[SYS-AI] Success: Generative AI reply successfully sent to $whatsappSender")
-                        com.example.data.PrahariTelemetryEngine.updateOmniState(
-                            node = com.example.data.MicroNode.GHOST_HAND_EXEC,
-                            exec = "Action: SUCCESS\nPayload delivered via Ghost Hand (A11Y)."
-                        )
-                    } else {
-                        DebugLogManager.log(this@PrahariNotificationListenerService, "[SYS-AI] Failure: RemoteInput action not found for $whatsappSender")
-                        com.example.data.PrahariTelemetryEngine.updateOmniState(
-                            node = com.example.data.MicroNode.GHOST_HAND_EXEC,
-                            exec = "Action: FAILED\nNo RemoteInput found."
-                        )
-                    }
-                    
-                    com.example.data.PrahariTelemetryEngine.updateOmniState(node = com.example.data.MicroNode.STANDBY)
-                } else {
-                    DebugLogManager.log(this@PrahariNotificationListenerService, "WhatsApp Interceptor: Ignored message from $whatsappSender (Whitelisted: $whitelisted, allowWhatsApp: $allowWhatsApp)")
-                }
-            } else if (isSmsApp) {
-                val smsSender = if (title.isNotBlank()) title else sender
-                DebugLogManager.log(this@PrahariNotificationListenerService, "[SYS-AI] Hybrid SMS Interceptor: Intercepted notification from $smsSender ($packageName)...")
-
-                com.example.data.PrahariTelemetryEngine.updateOmniState(
-                    node = com.example.data.MicroNode.INBOUND_PORT,
-                    inbound = "Intercepted: $packageName\nSender: $smsSender\nChannel: SMS"
-                )
-
-                val contact = repository.getMatchingContact(smsSender) ?: repository.getMatchingContact(sender)
-                val whitelisted = contact != null || repository.isSenderWhitelisted(smsSender) || repository.isSenderWhitelisted(sender)
-                val allowSms = contact?.allowSms == true
-
-                com.example.data.PrahariTelemetryEngine.updateOmniState(
-                    node = com.example.data.MicroNode.SECURITY_FIREWALL,
-                    auth = "Whitelisted: $whitelisted\nAllow SMS: $allowSms\nStatus: VERIFIED"
-                )
-
-                // Emergency Priority Bypass code "1"
-                if (whitelisted && text.trim() == "1") {
-                    DebugLogManager.log(this@PrahariNotificationListenerService, "[SYS-AI] Emergency bypass code '1' detected via SMS notification from $smsSender!")
-                    triggerEmergencyPriorityBypass(smsSender)
-                    return@launch
-                }
-
-                if (whitelisted && allowSms) {
-                    if (repository.isAutomatedSystemMessage(text)) {
-                        val senderDisplayName = contact?.name ?: smsSender
-                        DebugLogManager.log(
-                            this@PrahariNotificationListenerService,
-                            "[SYS-TRACE] Automated telecom message detected from $senderDisplayName. Dropping silently to save tokens."
-                        )
-                        return@launch
-                    }
-
-                    // Neural Link: Fire-and-forget background memory ingestion
-                    CoroutineScope(Dispatchers.IO).launch {
-                        NovaIngestionEngine.processAndStoreMemory(this@PrahariNotificationListenerService, text, packageName)
-                    }
-
-                    DebugLogManager.log(this@PrahariNotificationListenerService, "[SYS-AI] Whitelisted contact with SMS enabled detected: $smsSender. Resolving destination number...")
-
-                    val rawLookup = contact?.phoneNumber?.ifBlank { smsSender } ?: smsSender
-                    val resolvedNumber = repository.resolvePhoneNumber(this@PrahariNotificationListenerService, rawLookup)
-
-                    if (resolvedNumber.isBlank()) {
-                        DebugLogManager.log(this@PrahariNotificationListenerService, "[SYS-AI] Could not resolve phone number for $smsSender. Aborting SMS reply.")
-                        return@launch
-                    }
-
-                    DebugLogManager.log(this@PrahariNotificationListenerService, "[SYS-AI] Safe Number Resolution success: '$smsSender' -> '$resolvedNumber'. Querying AI Engine...")
-
-                    val physicalStatus = repository.getSetting("current_active_status", "Active 🛡️")
-                    val locationUrl = fetchLiveLocationUrl()
-
-                    PrahariStateStream.updateState(MessageNodeState.NODE_2_ROUTING)
-                    com.example.data.PrahariTelemetryEngine.updateOmniState(
-                        node = com.example.data.MicroNode.NEURAL_ROUTER,
-                        router = "Routing to Cloud AI Engine\nContext: Location & Status attached."
-                    )
-                    
-                    val aiResponse = PrahariAIEngine.generateResponse(
-                        context = this@PrahariNotificationListenerService,
-                        senderName = contact?.name ?: smsSender,
-                        incomingMessage = text,
-                        physicalStatus = physicalStatus,
-                        locationUrl = locationUrl,
-                        channel = "SMS"
-                    )
-
-                    DebugLogManager.log(this@PrahariNotificationListenerService, "[SYS-AI] AI Response ready for SMS: \"$aiResponse\". Sending via native SmsManager...")
-                    
-                    com.example.data.PrahariTelemetryEngine.updateOmniState(
-                        node = com.example.data.MicroNode.CLOUD_INFERENCE,
-                        cloud = "Generated AI Response:\n\"$aiResponse\""
-                    )
-                    
-                    com.example.data.PrahariTelemetryEngine.updateOmniState(
-                        node = com.example.data.MicroNode.PAYLOAD_COMPILER,
-                        compiler = "Compiling SMS Payload for $resolvedNumber"
-                    )
-                    
-                    PrahariStateStream.updateState(MessageNodeState.NODE_3_DELIVERY)
-                    sendSmsReply(resolvedNumber, aiResponse)
-                    
-                    com.example.data.PrahariTelemetryEngine.updateOmniState(
-                        node = com.example.data.MicroNode.GHOST_HAND_EXEC,
-                        exec = "Action: SUCCESS\nPayload delivered via SmsManager."
-                    )
-                    
-                    com.example.data.PrahariTelemetryEngine.updateOmniState(node = com.example.data.MicroNode.STANDBY)
-                } else {
-                    DebugLogManager.log(this@PrahariNotificationListenerService, "[SYS-AI] Hybrid SMS Interceptor: Ignored message from $smsSender (Whitelisted: $whitelisted, allowSms: $allowSms)")
-                }
+            if (channel == "SMS" && pendingBody.trim() == "1") {
+                triggerEmergencyPriorityBypass(address)
+                return@launch
             }
 
-            // Push to active flow
-            val currentList = _activeNotificationsFlow.value.toMutableList()
-            currentList.add(0, notificationEntity)
-            // Limit to last 50 for memory reasons
-            if (currentList.size > 50) currentList.removeAt(currentList.lastIndex)
-            _activeNotificationsFlow.value = currentList
+            PrahariStateStream.updateState(MessageNodeState.NODE_2_ROUTING)
+            try {
+                val locationRequest = PrahariReplySafety.asksForLocation(pendingBody)
+                val reply = if (locationRequest) {
+                    if (!PrahariReplySafety.shouldReadLocation(contact.canSeeLocation, pendingBody)) {
+                        "Abhi mujhe live location share karne ki permission nahi hai."
+                    } else {
+                        // Do not send precise coordinates to an LLM, logs, or conversation memory.
+                        val pin = withTimeoutOrNull(8_000L) { fetchLiveLocationUrl() }
+                        if (pin == null) "Abhi live location available nahi hai." else "Live location: $pin"
+                    }
+                } else {
+                    PrahariAIEngine.generateResponse(
+                        context = this@PrahariNotificationListenerService,
+                        senderName = contact.name,
+                        incomingMessage = pendingBody,
+                        verifiedAddress = address,
+                        channel = channel
+                    )
+                }
+                if (reply.isBlank()) return@launch
+
+                // A policy edit while the AI/GPS was running must take effect before delivery.
+                val current = repository.getMatchingContact(address) ?: return@launch
+                if (channel == "SMS" && !current.allowSms || channel == "WhatsApp" && !current.allowWhatsApp) return@launch
+                if (locationRequest && contact.canSeeLocation && !current.canSeeLocation) return@launch
+                PrahariStateStream.updateState(MessageNodeState.NODE_3_DELIVERY)
+                if (replyAction != null) sendWhatsAppReply(replyAction, reply) else sendSmsReply(address, reply)
+            } finally {
+                PrahariStateStream.updateState(MessageNodeState.NODE_1_INGESTION)
+            }
         }
+    }
+
+    private fun claimReply(key: String, now: Long): Boolean = synchronized(replyClaimsLock) {
+        val prefs = getSharedPreferences("prahari_reply_claims", MODE_PRIVATE)
+        val cutoff = now - 24 * 60 * 60_000L
+        if (prefs.getLong(key, 0) >= cutoff) return@synchronized false
+        val entries = prefs.all.mapNotNull { (k, v) -> (v as? Long)?.let { k to it } }
+        val current = entries.filter { it.second >= cutoff }
+        // At the cap, skip automation rather than evicting still-live deduplication keys.
+        if (current.size >= 2_048) return@synchronized false
+        val edit = prefs.edit()
+        entries.filter { it.second < cutoff }.forEach { edit.remove(it.first) }
+        edit.putLong(key, now).commit()
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
@@ -319,9 +180,9 @@ class PrahariNotificationListenerService : NotificationListenerService() {
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: ""
 
         serviceScope.launch {
-            val list = _activeNotificationsFlow.value.toMutableList()
-            list.removeAll { it.title == title && it.text == text }
-            _activeNotificationsFlow.value = list
+            _activeNotificationsFlow.update { entries ->
+                entries.filterNot { it.packageName == sbn.packageName && it.title == title && it.text == text }
+            }
         }
     }
 
@@ -348,88 +209,64 @@ class PrahariNotificationListenerService : NotificationListenerService() {
         }
     }
 
-    private suspend fun fetchLiveLocationUrl(): String {
-        val context = this@PrahariNotificationListenerService
-        val hasFine = context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        val hasCoarse = context.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
-
-        if (!hasFine && !hasCoarse) {
-            return "not available (Location permissions missing)"
-        }
-
+    private suspend fun fetchLiveLocationUrl(): String? {
+        if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED) return null
         return suspendCancellableCoroutine { continuation ->
+            val cancellation = CancellationTokenSource()
+            continuation.invokeOnCancellation { cancellation.cancel() }
             try {
-                val fusedLocationClient = LocationServices.getFusedLocationProviderClient(context)
-                val cts = CancellationTokenSource()
-                fusedLocationClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cts.token)
-                    .addOnSuccessListener { location ->
-                        if (location != null) {
-                            continuation.resume("https://maps.google.com/?q=${location.latitude},${location.longitude}")
-                        } else {
-                            continuation.resume("not available (GPS signal weak or location disabled)")
-                        }
+                LocationServices.getFusedLocationProviderClient(this)
+                    .getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cancellation.token)
+                    .addOnCompleteListener { task ->
+                        if (!continuation.isActive) return@addOnCompleteListener
+                        val fix = if (task.isSuccessful) task.result else null
+                        continuation.resume(fix?.let { "https://maps.google.com/?q=${it.latitude},${it.longitude}" })
                     }
-                    .addOnFailureListener { e ->
-                        continuation.resume("not available (${e.message})")
-                    }
-            } catch (e: Exception) {
-                continuation.resume("not available (${e.message})")
+            } catch (_: SecurityException) {
+                if (continuation.isActive) continuation.resume(null)
             }
         }
     }
 
-    private fun sendSmsReply(destinationNumber: String, message: String) {
+    private fun sendSmsReply(destination: String, message: String) {
         try {
-            val smsManager: android.telephony.SmsManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val sms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 getSystemService(android.telephony.SmsManager::class.java)
             } else {
                 @Suppress("DEPRECATION")
                 android.telephony.SmsManager.getDefault()
             }
-            val parts = smsManager.divideMessage(message)
-            if (parts.size > 1) {
-                smsManager.sendMultipartTextMessage(destinationNumber, null, parts, null, null)
-            } else {
-                smsManager.sendTextMessage(destinationNumber, null, message, null, null)
-            }
-            DebugLogManager.log(this, "[SYS-AI] Native SMS Auto-Reply successfully sent to $destinationNumber")
-        } catch (e: Exception) {
-            DebugLogManager.log(this, "[SYS-AI] Failed to send native SMS reply to $destinationNumber: ${e.message}")
+            val parts = sms.divideMessage(message)
+            if (parts.size > 1) sms.sendMultipartTextMessage(destination, null, parts, null, null)
+            else sms.sendTextMessage(destination, null, message, null, null)
+        } catch (_: Exception) {
+            DebugLogManager.log(this, "SMS auto-reply dispatch failed.")
         }
     }
 
-    private fun sendWhatsAppReply(sbn: StatusBarNotification, replyText: String): Boolean {
-        val actions = sbn.notification.actions ?: return false
-        for (action in actions) {
-            val remoteInputs = action.remoteInputs ?: continue
-            for (remoteInput in remoteInputs) {
-                val resultKey = remoteInput.resultKey ?: continue
-                val pendingIntent = action.actionIntent ?: continue
-                
-                val resultsBundle = Bundle().apply {
-                    putCharSequence(resultKey, replyText)
-                }
-                
-                val intent = Intent().apply {
-                    addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
-                }
-                RemoteInput.addResultsToIntent(arrayOf(remoteInput), intent, resultsBundle)
-                
-                try {
-                    DebugLogManager.log(this, "[SYS-TRACE] 6. Dispatching reply to WhatsApp intent...")
-                    pendingIntent.send(this, 0, intent)
-                    return true
-                } catch (e: Exception) {
-                    DebugLogManager.log(this, "[SYS-TRACE] CRITICAL: Failed to dispatch WhatsApp Intent - ${e.message}")
-                    Log.e("NotificationListener", "Failed to send WhatsApp reply: ${e.message}")
-                }
-            }
+    private fun findWhatsAppReplyAction(sbn: StatusBarNotification): Notification.Action? =
+        sbn.notification.actions.orEmpty().filter { action ->
+            action.actionIntent?.creatorPackage == sbn.packageName &&
+                action.remoteInputs.orEmpty().count { it.allowFreeFormInput } == 1 &&
+                (Build.VERSION.SDK_INT < Build.VERSION_CODES.P ||
+                    action.semanticAction == Notification.Action.SEMANTIC_ACTION_REPLY)
+        }.singleOrNull()
+
+    private fun sendWhatsAppReply(action: Notification.Action, reply: String) {
+        val input = action.remoteInputs.orEmpty().singleOrNull { it.allowFreeFormInput } ?: return
+        val results = Bundle().apply { putCharSequence(input.resultKey, reply) }
+        val intent = Intent().apply { addFlags(Intent.FLAG_RECEIVER_FOREGROUND) }
+        RemoteInput.addResultsToIntent(arrayOf(input), intent, results)
+        try {
+            action.actionIntent?.send(this, 0, intent)
+        } catch (_: Exception) {
+            DebugLogManager.log(this, "WhatsApp auto-reply dispatch failed.")
         }
-        return false
     }
 
     companion object {
-        private const val sNameSpace = "com.aistudio.prahari.kpwzqd"
+        private val replyClaimsLock = Any()
         
         private val _activeNotificationsFlow = MutableStateFlow<List<NotificationEntity>>(emptyList())
         val activeNotificationsFlow: StateFlow<List<NotificationEntity>> = _activeNotificationsFlow
